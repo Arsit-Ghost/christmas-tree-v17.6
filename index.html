@@ -617,7 +617,8 @@ function showIntro(){
   el.style.opacity = '1'; el.style.pointerEvents = 'auto';
 }
 $('intro').addEventListener('click', function(){
-  this.classList.add('hide');
+  this.style.opacity = '0';
+  this.style.pointerEvents = 'none';
   startMusic();
 });
 setTimeout(function(){
