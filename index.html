@@ -14,6 +14,8 @@
     color:#f3e7e9;
     font-family:'Noto Serif SC','Playfair Display',serif;
     -webkit-user-select:none; user-select:none;
+    touch-action:manipulation; -webkit-tap-highlight-color:transparent;
+    overscroll-behavior:none;
   }
   #scene{ position:fixed; inset:0; z-index:1; }
   #scene canvas{ display:block; touch-action:none; }
@@ -254,9 +256,9 @@
     position:fixed; inset:0; z-index:50; display:flex; flex-direction:column;
     align-items:center; justify-content:center; text-align:center; padding:24px;
     background:radial-gradient(120% 95% at 50% 30%, #1f101b 0%, #08060c 72%, #000000 100%);
-    transition:opacity .8s ease;
+    transition:opacity .8s ease, visibility 0s .8s;
   }
-  .full.hide{ opacity:0; pointer-events:none; }
+  .full.hide{ opacity:0; pointer-events:none; visibility:hidden; }
   .loader{ width:46px; height:46px; border-radius:50%; border:2px solid rgba(255,158,207,.2); border-top-color:#ff9ecf; animation:spin 1s linear infinite; margin-bottom:26px; }
   @keyframes spin{ to{ transform:rotate(360deg); } }
   .loading-text{ font-family:'Playfair Display',serif; font-style:italic; letter-spacing:.1em; color:#efd6e0; }
@@ -266,8 +268,25 @@
   @media (max-width:760px){
     .camera{ width:120px; }
     .gestures{ display:none; }
-    .hintbar{ bottom:70px; font-size:9px; letter-spacing:.12em; padding:8px 14px; }
     .agrid{ grid-template-columns:repeat(3,1fr); }
+    /* 手机版：底部弹出面板 + 安全区适配 */
+    .modal{ align-items:flex-end; padding:0; }
+    .panel{ width:100%; max-height:86vh; border-radius:20px 20px 0 0; padding-bottom:calc(22px + env(safe-area-inset-bottom)); }
+    header{ top:calc(2.5vh + env(safe-area-inset-top)); left:16px; }
+    h1{ font-size:clamp(38px,10vw,54px); }
+    .kicker{ font-size:11px; letter-spacing:.32em; }
+    .subtitle{ font-size:14px; margin-top:8px; letter-spacing:.1em; }
+    .countdown{ gap:6px; margin-top:12px; }
+    .cd-unit{ min-width:48px; padding:6px 8px; }
+    .cd-unit b{ font-size:18px; }
+    .cd-unit span{ font-size:10px; }
+    .hbtns{ margin-top:14px; }
+    .album-btn{ padding:10px 18px; font-size:14px; }
+    .gear-btn{ width:42px; height:42px; font-size:19px; }
+    .controls{ bottom:calc(14px + env(safe-area-inset-bottom)); }
+    .hintbar{ bottom:calc(66px + env(safe-area-inset-bottom)); font-size:9px; letter-spacing:.12em; padding:8px 14px; }
+    .camera{ left:12px; bottom:calc(12px + env(safe-area-inset-bottom)); }
+    .wheel-wrap{ flex-wrap:wrap; }
   }
 </style>
 </head>
@@ -306,7 +325,7 @@
     <div class="g-status" id="gestureStatus">等待摄像头…</div>
   </aside>
 
-  <div class="hintbar">拖动旋转 · 滚轮缩放 · 按住鼠标让星光绽放</div>
+  <div class="hintbar" id="hintbar">拖动旋转 · 滚轮缩放 · 按住鼠标让星光绽放</div>
 
   <div class="controls">
     <button class="btn" id="musicBtn">🎵 播放音乐</button>
@@ -417,7 +436,9 @@ var treeCenterY = TREE_H/2 - 0.15;
 var baseY = -treeCenterY;
 
 var renderer = new THREE.WebGLRenderer({ antialias:true, alpha:true });
-var PR = Math.min(window.devicePixelRatio || 1, 2);
+var IS_MOBILE = window.innerWidth < 760;
+var IS_TOUCH = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+var PR = Math.min(window.devicePixelRatio || 1, IS_MOBILE ? 1.5 : 2);
 renderer.setPixelRatio(PR);
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputEncoding = THREE.sRGBEncoding;
@@ -442,6 +463,7 @@ var camera = new THREE.PerspectiveCamera(55, window.innerWidth/window.innerHeigh
 camera.position.set(0, 1.2, 10.5);
 var orbitTarget = new THREE.Vector3(0, 0.6, 0);
 var yaw = 0, phi = 1.5, distance = 10.5;
+if(window.innerHeight > window.innerWidth){ distance = 11.6; } // 竖屏手机拉远，保证整树入画
 var dragging = false, lastX = 0, lastY = 0;
 function updateCamera(){
   var sp = Math.sin(phi), cp = Math.cos(phi);
@@ -1008,7 +1030,7 @@ var focusActive = false;
 var focusedPhoto = null;
 var forcedFocus = null;
 var haloFade = 1;
-var holdBloom = 0, pointerHeld = false;
+var holdBloom = 0, holdActive = false;
 
 function setState(s){ state = s; }
 function setFocus(f, target){
@@ -1602,26 +1624,90 @@ $('camToggle').addEventListener('click', function(e){
   this.title = box.classList.contains('collapsed') ? '展开' : '收起';
 });
 
-// ================= 画布交互（拖拽旋转/滚轮缩放/按住绽放） =================
+// ---- 移动端适配 ----
+if(IS_TOUCH){
+  $('hintbar').textContent = '滑动旋转 · 双指缩放 · 长按让星光绽放';
+}
+if(IS_MOBILE){
+  $('cameraBox').classList.add('collapsed');
+  $('camToggle').textContent = '⌄';
+  $('camToggle').title = '展开';
+}
+
+// ================= 画布交互（拖拽旋转/滚轮缩放/按住绽放/双指缩放） =================
 var downX = 0, downY = 0;
+var activePointers = {};
+var holdTimer = null, tapCandidate = false;
+var pinchDist = 0;
+function pointerIds(){ return Object.keys(activePointers); }
+function clearHold(){
+  if(holdTimer){ clearTimeout(holdTimer); holdTimer = null; }
+  holdActive = false;
+}
+
 renderer.domElement.addEventListener('pointerdown', function(e){
-  dragging = true; lastX = e.clientX; lastY = e.clientY;
-  downX = e.clientX; downY = e.clientY;
-  pointerHeld = true;
+  activePointers[e.pointerId] = { x:e.clientX, y:e.clientY };
+  var ids = pointerIds();
+  if(ids.length === 1){
+    dragging = true;
+    lastX = e.clientX; lastY = e.clientY;
+    downX = e.clientX; downY = e.clientY;
+    tapCandidate = true;
+    holdTimer = setTimeout(function(){ holdActive = true; }, 280);
+  } else if(ids.length === 2){
+    dragging = false;
+    tapCandidate = false;
+    clearHold();
+    var a = activePointers[ids[0]], b = activePointers[ids[1]];
+    pinchDist = Math.hypot(a.x-b.x, a.y-b.y);
+  }
 });
 window.addEventListener('pointermove', function(e){
+  if(activePointers[e.pointerId]){
+    activePointers[e.pointerId].x = e.clientX;
+    activePointers[e.pointerId].y = e.clientY;
+  }
+  var ids = pointerIds();
+  if(ids.length === 2){
+    var a = activePointers[ids[0]], b = activePointers[ids[1]];
+    var nd = Math.hypot(a.x-b.x, a.y-b.y);
+    if(pinchDist > 0 && nd > 0){
+      distance = Math.max(5.5, Math.min(17, distance*pinchDist/nd));
+      pinchDist = nd;
+    }
+    return;
+  }
   if(!dragging) return;
   var dx = e.clientX - lastX, dy = e.clientY - lastY;
-  lastX = e.clientX; lastY = e.clientY;
-  yaw -= dx*0.005;
-  phi -= dy*0.005;
-  phi = Math.max(0.25, Math.min(1.5, phi));
+  if(tapCandidate && !holdActive && (dx*dx + dy*dy > 64)){
+    tapCandidate = false;
+    if(holdTimer){ clearTimeout(holdTimer); holdTimer = null; }
+  }
+  if(!holdActive){
+    lastX = e.clientX; lastY = e.clientY;
+    yaw -= dx*0.005;
+    phi -= dy*0.005;
+    phi = Math.max(0.25, Math.min(1.5, phi));
+  } else {
+    lastX = e.clientX; lastY = e.clientY;
+  }
 });
 window.addEventListener('pointerup', function(e){
+  delete activePointers[e.pointerId];
+  var ids = pointerIds();
+  if(ids.length === 1){
+    // 双指缩放后剩下一指：接管为旋转，不再判定点击
+    var p = activePointers[ids[0]];
+    dragging = true;
+    lastX = p.x; lastY = p.y;
+    tapCandidate = false;
+    return;
+  }
   dragging = false;
-  pointerHeld = false;
-  var dx = e.clientX - downX, dy = e.clientY - downY;
-  if(dx*dx + dy*dy < 25){
+  var wasHold = holdActive;
+  clearHold();
+  if(tapCandidate && !wasHold){
+    tapCandidate = false;
     ndc.x = (e.clientX/window.innerWidth)*2 - 1;
     ndc.y = -(e.clientY/window.innerHeight)*2 + 1;
     raycaster.setFromCamera(ndc, camera);
@@ -1632,8 +1718,16 @@ window.addEventListener('pointerup', function(e){
       setFocus(false);
     }
   }
+  tapCandidate = false;
 });
-window.addEventListener('pointercancel', function(){ dragging = false; pointerHeld = false; });
+window.addEventListener('pointercancel', function(e){
+  delete activePointers[e.pointerId];
+  if(pointerIds().length === 0){
+    dragging = false;
+    tapCandidate = false;
+    clearHold();
+  }
+});
 renderer.domElement.addEventListener('wheel', function(e){
   e.preventDefault();
   distance *= (1 + e.deltaY*0.001);
@@ -1675,6 +1769,7 @@ window.addEventListener('resize', function(){
 
 // ================= 主循环 =================
 var clock = new THREE.Clock();
+var lastHandSend = 0;
 function updateSnow(t, dt){
   var pos = snowGeo.attributes.position.array;
   for(var i=0;i<snowCount;i++){
@@ -1710,7 +1805,7 @@ function animate(){
   var alpha = 1 - Math.exp(-dt*4.2);
   for(var i=0;i<treeSystems.length;i++) updateTreeSystem(treeSystems[i], t, dt, alpha);
 
-  holdBloom += ((pointerHeld ? 1 : 0) - holdBloom)*Math.min(1, dt*6);
+  holdBloom += ((holdActive ? 1 : 0) - holdBloom)*Math.min(1, dt*6);
 
   var fadeTarget = (state === 'tree') ? 1 : 0.08;
   haloFade += (fadeTarget - haloFade)*Math.min(1, dt*2.5);
@@ -1743,8 +1838,12 @@ function animate(){
   updateCamera();
 
   if(hands && !handsFailed && camVideo && camVideo.readyState >= 2 && !handsBusy){
-    handsBusy = true;
-    hands.send({ image:camVideo }).then(function(){ handsBusy = false; }).catch(function(){ handsBusy = false; });
+    var nowMs = performance.now();
+    if(nowMs - lastHandSend > 120){
+      lastHandSend = nowMs;
+      handsBusy = true;
+      hands.send({ image:camVideo }).then(function(){ handsBusy = false; }).catch(function(){ handsBusy = false; });
+    }
   }
 
   composer.render();
