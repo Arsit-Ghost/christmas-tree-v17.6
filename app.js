@@ -47,7 +47,7 @@ var tweak = {
   bloom: 1.2, tempo: 1.0, aurora: 0.8, snow: 1.0, flowPeriod: 60,
   fxaa: true, fireworks: true, polaroid: true, festive: true, dpr2: false
 };
-var colorState = { accent: null, giftA: '#E05A5A', giftB: '#4FA06A', ball: '#E8B34B' };
+var colorState = { main: null, accent: null, giftA: '#E05A5A', giftB: '#4FA06A', ball: '#E8B34B' };
 
 var renderer = new THREE.WebGLRenderer({ antialias: false, alpha: false, powerPreference: 'high-performance' });
 function pixelRatio() {
@@ -151,8 +151,83 @@ function mixHex(a, b, t) {
 function accentColor() {
   return colorState.accent ? new THREE.Color(colorState.accent) : new THREE.Color(curTheme.accent);
 }
+/* ---- CPU 粒子树着色（树色/点缀色/主题直接写入 instanceColor，r>1 走直色通道） ---- */
+var _rgbTmp = new THREE.Color();
+function shortArc(d) { while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d; }
+function hsvToRgbTmp(h01, s, v) {
+  var c = v * s, x = c * (1 - Math.abs(((h01 * 6) % 2) - 1)), m = v - c;
+  var r = 0, g = 0, b = 0;
+  if (h01 < 1 / 6) { r = c; g = x; }
+  else if (h01 < 2 / 6) { r = x; g = c; }
+  else if (h01 < 3 / 6) { g = c; b = x; }
+  else if (h01 < 4 / 6) { g = x; b = c; }
+  else if (h01 < 5 / 6) { r = x; b = c; }
+  else { r = c; b = x; }
+  _rgbTmp.r = r + m; _rgbTmp.g = g + m; _rgbTmp.b = b + m;
+}
+function repaintTree() {
+  var i0 = Math.floor(themePos) % 5, i1 = (i0 + 1) % 5;
+  var f = themePos - Math.floor(themePos);
+  f = f * f * (3 - 2 * f);
+  var A = THEMES[i0], B = THEMES[i1];
+  var main = colorState.main ? new THREE.Color(colorState.main) : null;
+  var mr = 0, mg = 0, mb = 0;
+  if (main) {
+    var hv = hex2hsv(colorState.main);
+    hsvToRgbTmp(hv[0] / (Math.PI * 2), Math.min(1, hv[1] * 1.35), Math.min(1.12, hv[2] * 1.1));
+    mr = _rgbTmp.r; mg = _rgbTmp.g; mb = _rgbTmp.b;
+  }
+  var acc = accentColor();
+  for (var s = 0; s < treeSystems.length; s++) {
+    var sys = treeSystems[s];
+    if (!sys.mesh.instanceColor) continue;
+    var arr = sys.mesh.instanceColor.array;
+    var bc = sys.baseCol;
+    for (var i = 0; i < sys.count; i++) {
+      var id = Math.round(bc[i * 3] * 7);
+      if (id < 0) id = 0; if (id > 7) id = 7;
+      var br = bc[i * 3 + 1];
+      var pa = A.pal[id], pb = B.pal[id];
+      var h = pa[0] + shortArc(pb[0] - pa[0]) * f;
+      var _s = Math.min(1, (pa[1] + (pb[1] - pa[1]) * f) * 1.55);
+      var _v = Math.min(1.12, (pa[2] + (pb[2] - pa[2]) * f) * 1.04);
+      hsvToRgbTmp(h / (Math.PI * 2), _s, _v);
+      var r, g, b;
+      if (sys.phantom) {
+        if (main) {
+          var kp2 = (0.55 + 0.45 * br) * 0.8;
+          r = (_rgbTmp.r * 0.03 + mr * 0.97) * kp2;
+          g = (_rgbTmp.g * 0.03 + mg * 0.97) * kp2;
+          b = (_rgbTmp.b * 0.03 + mb * 0.97) * kp2;
+        } else {
+          var kp = 0.5 + 0.5 * br;
+          r = (_rgbTmp.r * 0.5 + acc.r * 0.5) * kp;
+          g = (_rgbTmp.g * 0.5 + acc.g * 0.5) * kp;
+          b = (_rgbTmp.b * 0.5 + acc.b * 0.5) * kp;
+        }
+      } else if (main) {
+        var km = 0.7 + 0.3 * br;
+        r = (_rgbTmp.r * 0.03 + mr * 0.97) * km;
+        g = (_rgbTmp.g * 0.03 + mg * 0.97) * km;
+        b = (_rgbTmp.b * 0.03 + mb * 0.97) * km;
+      } else {
+        r = _rgbTmp.r * br;
+        g = _rgbTmp.g * br;
+        b = _rgbTmp.b * br;
+      }
+      arr[i * 3] = 1 + r;
+      arr[i * 3 + 1] = g;
+      arr[i * 3 + 2] = b;
+    }
+    sys.mesh.instanceColor.needsUpdate = true;
+  }
+}
+function applyMainColor() {
+  repaintTree();
+}
 var _tmpAcc = new THREE.Color();
 function applyAccentVisuals(acc) {
+  if (needleMat) needleMat.color.copy(acc).lerp(new THREE.Color('#dce6ea'), 0.62);
   if (ribbons.length) {
     for (var r = 0; r < ribbons.length; r++) {
       var rb = ribbons[r];
@@ -195,15 +270,14 @@ function updateThemeBlend() {
     if (!U) continue;
     for (var k = 0; k < PAL_N; k++) {
       var ha = A.pal[k], hb = B.pal[k];
-      U.uPalA.value[k].set(Math.cos(ha[0]), Math.sin(ha[0]), 0);
-      U.uPalB.value[k].set(Math.cos(hb[0]), Math.sin(hb[0]), 0);
-      U.uPalA.value[k].y = ha[1]; U.uPalA.value[k].z = ha[2];
-      U.uPalB.value[k].y = hb[1]; U.uPalB.value[k].z = hb[2];
+      U.uPalA.value[k].set(ha[0], ha[1], ha[2]);
+      U.uPalB.value[k].set(hb[0], hb[1], hb[2]);
     }
     U.uBlend.value = f;
   }
   bloomPass.strength = curTheme.bloom * tweak.bloom;
   applyAccentVisuals(accentColor());
+  repaintTree();
   paintBg();
   var label = $('themeBtn');
   if (label) label.textContent = '主题 · ' + curThemeName();
@@ -223,6 +297,8 @@ function themedMat(intensity, opts) {
   });
   var U = {
     uTime: { value: 0 }, uBlend: { value: 0 }, uWaveMode: { value: 0 }, uBeat: { value: 0 },
+    uMainCol: { value: new THREE.Vector3(1, 1, 1) }, uMainMix: { value: 0 },
+    uAccCol: { value: new THREE.Vector3(1, 1, 1) }, uAccMix: { value: 0 },
     uPalA: { value: [] }, uPalB: { value: [] }
   };
   for (var i = 0; i < PAL_N; i++) { U.uPalA.value.push(new THREE.Vector3(0, 0, 1)); U.uPalB.value.push(new THREE.Vector3(0, 0, 1)); }
@@ -233,21 +309,27 @@ function themedMat(intensity, opts) {
     shader.uniforms.uBlend = U.uBlend;
     shader.uniforms.uWaveMode = U.uWaveMode;
     shader.uniforms.uBeat = U.uBeat;
+    shader.uniforms.uMainCol = U.uMainCol;
+    shader.uniforms.uMainMix = U.uMainMix;
+    shader.uniforms.uAccCol = U.uAccCol;
+    shader.uniforms.uAccMix = U.uAccMix;
     shader.uniforms.uPalA = U.uPalA;
     shader.uniforms.uPalB = U.uPalB;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vInstColor;\nvarying vec3 vWorldPos;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvec4 _wpos = modelMatrix * vec4(transformed, 1.0);\nvWorldPos = _wpos.xyz;')
-      .replace('#include <color_vertex>', '#include <color_vertex>\n#ifdef USE_INSTANCING_COLOR\nvInstColor = vColor.xyz;\n#else\nvInstColor = vec3(1.0, 0.5, 0.0);\n#endif');
+      .replace('#include <color_vertex>', '#include <color_vertex>\n#ifdef USE_INSTANCING_COLOR\nvInstColor = vColor;\n#else\nvInstColor = vec3(1.0, 0.5, 0.0);\n#endif');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vInstColor;\nvarying vec3 vWorldPos;\nuniform float uTime;\nuniform float uBlend;\nuniform float uWaveMode;\nuniform float uBeat;\nuniform vec3 uPalA[8];\nuniform vec3 uPalB[8];\n' +
+      .replace('#include <common>', '#include <common>\nvarying vec3 vInstColor;\nvarying vec3 vWorldPos;\nuniform float uTime;\nuniform float uBlend;\nuniform float uWaveMode;\nuniform float uBeat;\nuniform vec3 uMainCol;\nuniform float uMainMix;\nuniform vec3 uAccCol;\nuniform float uAccMix;\nuniform vec3 uPalA[8];\nuniform vec3 uPalB[8];\n' +
         'vec3 _hsv2rgb(vec3 c){ vec3 p = abs(fract(c.xxx + vec3(0.0, 0.6666667, 0.3333333)) * 6.0 - 3.0); return c.z * mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y); }\n')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' +
         'float _idf = clamp(vInstColor.r * 7.0 + 0.5, 0.0, 7.0);\n' +
         'vec3 _ha = uPalA[int(_idf)];\nvec3 _hb = uPalB[int(_idf)];\n' +
         'float _dh = mod(_hb.x - _ha.x + 3.14159265, 6.28318531) - 3.14159265;\n' +
         'vec3 _hsv = vec3(mod(_ha.x + _dh * uBlend, 6.28318531), mix(_ha.y, _hb.y, uBlend), mix(_ha.z, _hb.z, uBlend));\n' +
-        'vec3 _col = _hsv2rgb(_hsv) * vInstColor.g;\n' +
+        'vec3 _col;\n' +
+        'if (vInstColor.r > 1.0) { _col = vec3(vInstColor.r - 1.0, vInstColor.g, vInstColor.b); }\n' +
+        'else { _col = _hsv2rgb(vec3(_hsv.x / 6.28318531, _hsv.y, _hsv.z)) * vInstColor.g; }\n' +
         'float _tw = 0.8 + 0.2 * sin(uTime * (1.4 + vInstColor.b * 0.9) + vInstColor.b * 6.28318531);\n' +
         'float _wave = 1.0;\n' +
         'if(uWaveMode > 0.5 && uWaveMode < 1.5){ _wave = 0.8 + 0.2 * sin(vWorldPos.y * 3.0 - uTime * 2.0); }\n' +
@@ -280,6 +362,7 @@ function heightId(h) {
 function createSystem(count, intensity, opts) {
   var mat = themedMat(intensity, {});
   var mesh = new THREE.InstancedMesh(sphereGeo, mat, count);
+  mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(count * 3), 3);
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   mesh.frustumCulled = false;
   var treePos = [], scatterPos = [], curPos = [], introStart = [], scales = [], phases = [];
@@ -301,17 +384,20 @@ function createSystem(count, intensity, opts) {
     tmpDummy.scale.setScalar(p.scale);
     tmpDummy.updateMatrix();
     mesh.setMatrixAt(i, tmpDummy.matrix);
-    tmpCol.set(heightId(p.h) / 7, 0.45 + Math.random() * 0.55, Math.random());
+    tmpCol.setRGB(heightId(p.h) / 7, 0.45 + Math.random() * 0.55, Math.random());
     mesh.setColorAt(i, tmpCol);
   }
   mesh.instanceMatrix.needsUpdate = true;
   if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   scene.add(mesh);
-  return {
+  var sys = {
     mesh: mesh, treePos: treePos, scatterPos: scatterPos, curPos: curPos, introStart: introStart,
     scales: scales, phases: phases, count: count, introDelay: introDelay,
-    introDist: introDist, introH: introH, sway: opts.sway, mat: mat
+    introDist: introDist, introH: introH, sway: opts.sway, mat: mat,
+    baseCol: new Float32Array(mesh.instanceColor.array), phantom: !!opts.phantom,
+    dbgInitSample: Array.prototype.slice.call(mesh.instanceColor.array, 0, 12)
   };
+  return sys;
 }
 var SPIRAL_N = 1000;
 function spiralPosFn(i) {
@@ -362,7 +448,8 @@ function rebuildParticles(total) {
   treeSystems.push(createSystem(spiralN, 2.1, { posFn: spiralPosFn, sway: 0.026 }));
   treeSystems.push(createSystem(interiorN, 2.1, { posFn: interiorPosFn, sway: 0.018 }));
   treeSystems.push(createSystem(outerN, 2.3, { posFn: outerPosFn, sway: 0.038 }));
-  treeSystems.push(createSystem(phantomN, 1.6, { posFn: phantomPosFn, sway: 0.02 }));
+  treeSystems.push(createSystem(phantomN, 1.6, { posFn: phantomPosFn, sway: 0.02, phantom: true }));
+  repaintTree();
 }
 rebuildParticles(PARTICLE_TOTAL);
 function introRamp() {
@@ -385,7 +472,14 @@ function updateTreeSystem(sys, t, dt, alpha) {
       sys.curPos[i].lerp(tmpI, 1 - Math.exp(-dt * 8));
       tmpDummy.position.copy(sys.curPos[i]);
     } else {
-      var tp = (state === 'tree') ? sys.treePos[i] : sys.scatterPos[i];
+      var tp;
+      if (state === 'tree') {
+        tp = (holdBloom > 0.001)
+          ? tmpT.copy(sys.treePos[i]).lerp(sys.scatterPos[i], holdBloom)
+          : sys.treePos[i];
+      } else {
+        tp = sys.scatterPos[i];
+      }
       sys.curPos[i].lerp(tp, alpha);
       tmpV.copy(sys.curPos[i]);
       if (state === 'tree') {
@@ -398,7 +492,7 @@ function updateTreeSystem(sys, t, dt, alpha) {
       }
       tmpDummy.position.copy(tmpV);
     }
-    tmpDummy.scale.setScalar(sys.scales[i]);
+    tmpDummy.scale.setScalar(sys.scales[i] * (1 + holdBloom * 0.7));
     tmpDummy.updateMatrix();
     m.setMatrixAt(i, tmpDummy.matrix);
   }
@@ -492,6 +586,7 @@ var gemMesh = null, gemMat = null;
   var geo = new THREE.IcosahedronGeometry(1, 0);
   gemMat = themedMat(0.6, { flat: true });
   gemMesh = new THREE.InstancedMesh(geo, gemMat, count);
+  gemMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(count * 3), 3);
   gemMesh.frustumCulled = false;
   for (var i = 0; i < count; i++) {
     var h = 0.08 + Math.random() * 0.82;
@@ -503,7 +598,7 @@ var gemMesh = null, gemMat = null;
     tmpDummy.scale.setScalar(0.035 + Math.random() * 0.03);
     tmpDummy.updateMatrix();
     gemMesh.setMatrixAt(i, tmpDummy.matrix);
-    tmpCol.set(heightId(h) / 7, 0.6 + Math.random() * 0.4, Math.random());
+    tmpCol.setRGB(heightId(h) / 7, 0.6 + Math.random() * 0.4, Math.random());
     gemMesh.setColorAt(i, tmpCol);
   }
   gemMesh.instanceMatrix.needsUpdate = true;
@@ -814,6 +909,8 @@ function rebuildGifts(n) {
   if (giftRibbonMesh) { giftGroup.remove(giftRibbonMesh); giftRibbonMesh.material.dispose(); }
   giftBoxMesh = new THREE.InstancedMesh(boxGeo, new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffffff, emissiveIntensity: 0.42, roughness: 0.5 }), n);
   giftRibbonMesh = new THREE.InstancedMesh(boxGeo, new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffffff, emissiveIntensity: 0.5, roughness: 0.5 }), n);
+  giftBoxMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3);
+  giftRibbonMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3);
   giftBoxMesh.frustumCulled = false;
   giftRibbonMesh.frustumCulled = false;
   giftData = [];
@@ -916,6 +1013,7 @@ function rebuildBalls(n) {
   BALL_COUNT = n;
   if (ballMesh) { ballGroup.remove(ballMesh); ballMesh.material.dispose(); }
   ballMesh = new THREE.InstancedMesh(sphereGeo, new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffffff, emissiveIntensity: 0.45, roughness: 0.35 }), n);
+  ballMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3);
   ballMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   ballMesh.frustumCulled = false;
   ballData = [];
@@ -1270,6 +1368,7 @@ if (SKIP_INTRO) {
   introT = 99; introDone = true; introGone = true;
   $('intro').style.display = 'none';
   document.body.classList.add('entered');
+  setTimeout(startCamera, 600);
 }
 
 /* ============ 2,400 星芒粒子拼 "Merry Christmas"（左上，微斜） ============ */
@@ -1394,6 +1493,7 @@ function finishIntro() {
   introEl.classList.add('hide');
   document.body.classList.add('entered');
   startMusic();
+  setTimeout(startCamera, 500);
   setTimeout(function () { introEl.style.display = 'none'; }, 1400);
 }
 function replayGather() {
@@ -1698,34 +1798,45 @@ $('ballCount').addEventListener('input', function () {
 
 /* ---- 调色盘 ---- */
 var activeColorRow = 'accent';
-var dotMap = { accent: 'accentDot', giftA: 'giftADot', giftB: 'giftBDot', ball: 'ballDot' };
+var dotMap = { main: 'mainDot', accent: 'accentDot', giftA: 'giftADot', giftB: 'giftBDot', ball: 'ballDot' };
+var autoChip = document.querySelector('#presets .auto-chip');
+if (autoChip) autoChip.style.display = 'none';
 var crowEls = document.querySelectorAll('.crow');
 for (var c2 = 0; c2 < crowEls.length; c2++) {
   crowEls[c2].addEventListener('click', function () {
     activeColorRow = this.getAttribute('data-key');
     for (var i = 0; i < crowEls.length; i++) crowEls[i].classList.toggle('active', crowEls[i] === this);
+    if (autoChip) autoChip.style.display = (activeColorRow === 'main') ? '' : 'none';
     drawWheel();
   });
 }
 var chips = document.querySelectorAll('#presets .chip');
 for (var c3 = 0; c3 < chips.length; c3++) {
   chips[c3].addEventListener('click', function () {
-    colorState[activeColorRow] = this.getAttribute('data-v');
+    var v = this.getAttribute('data-v');
+    colorState[activeColorRow] = (v === 'AUTO') ? null : v;
     refreshDots();
     applyColor(activeColorRow);
     drawWheel();
   });
 }
 function refreshDots() {
+  var mainDot = $('mainDot');
+  if (mainDot) {
+    mainDot.className = 'cdot' + (colorState.main ? '' : ' auto');
+    mainDot.style.background = colorState.main || '';
+  }
   var keys = ['accent', 'giftA', 'giftB', 'ball'];
   for (var i = 0; i < keys.length; i++) {
-    $(dotMap[keys[i]]).style.background = colorState[keys[i]] || curTheme.accent;
+    var el = $(dotMap[keys[i]]);
+    if (el) el.style.background = colorState[keys[i]] || curTheme.accent;
   }
 }
 function applyColor(key) {
   if (key === 'giftA' || key === 'giftB') applyGiftColors();
   else if (key === 'ball') applyBallColors();
-  else if (key === 'accent') applyAccentVisuals(accentColor());
+  else if (key === 'accent') { applyAccentVisuals(accentColor()); repaintTree(); }
+  else if (key === 'main') applyMainColor();
 }
 function hsvToHex(h, s, v) {
   var c = v * s, x = c * (1 - Math.abs(((h / 60) % 2) - 1)), m = v - c, r = 0, g = 0, b = 0;
@@ -1776,7 +1887,8 @@ function drawWheel() {
   ctx.arc(R, R, R, 0, Math.PI * 2);
   ctx.fillStyle = rg;
   ctx.fill();
-  var col = colorState[activeColorRow] || curTheme.accent;
+  var col = colorState[activeColorRow];
+  if (!col && activeColorRow === 'accent') col = curTheme.accent;
   if (col) {
     var hv = hexToHsv(col);
     var ang = hv[0] * Math.PI / 180;
@@ -2062,12 +2174,17 @@ $('cardExport').addEventListener('click', function () {
   a.click();
 });
 
-/* ============ 画布交互（拖拽环绕 / 缩放 / 拾取） ============ */
+/* ============ 画布交互（拖拽环绕 / 缩放 / 按住绽放 / 拾取） ============ */
 var dragging = false, lastX = 0, lastY = 0;
 var activePointers = {};
 var tapCandidate = false;
 var pinchDist = 0;
 var hoverMouse = null;
+var holdTimer = null, holdActive = false, holdBloom = 0;
+function clearHold() {
+  if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+  holdActive = false;
+}
 function pointerIds() { return Object.keys(activePointers); }
 renderer.domElement.addEventListener('pointerdown', function (e) {
   activePointers[e.pointerId] = { x: e.clientX, y: e.clientY };
@@ -2076,9 +2193,12 @@ renderer.domElement.addEventListener('pointerdown', function (e) {
     dragging = true;
     lastX = e.clientX; lastY = e.clientY;
     tapCandidate = true;
+    if (holdTimer) clearTimeout(holdTimer);
+    holdTimer = setTimeout(function () { holdActive = true; }, 280);
   } else if (ids.length === 2) {
     dragging = false;
     tapCandidate = false;
+    clearHold();
     var a = activePointers[ids[0]], b = activePointers[ids[1]];
     pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
   }
@@ -2101,10 +2221,17 @@ window.addEventListener('pointermove', function (e) {
   }
   if (!dragging) return;
   var dx = e.clientX - lastX, dy = e.clientY - lastY;
-  if (tapCandidate && (dx * dx + dy * dy > 64)) tapCandidate = false;
-  lastX = e.clientX; lastY = e.clientY;
-  yaw -= dx * 0.005;
-  phi = clamp(phi - dy * 0.005, 0.25, 1.5);
+  if (tapCandidate && !holdActive && (dx * dx + dy * dy > 64)) {
+    tapCandidate = false;
+    if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+  }
+  if (!holdActive) {
+    lastX = e.clientX; lastY = e.clientY;
+    yaw -= dx * 0.005;
+    phi = clamp(phi - dy * 0.005, 0.25, 1.5);
+  } else {
+    lastX = e.clientX; lastY = e.clientY;
+  }
 });
 window.addEventListener('pointerup', function (e) {
   delete activePointers[e.pointerId];
@@ -2114,12 +2241,15 @@ window.addEventListener('pointerup', function (e) {
     dragging = true;
     lastX = p.x; lastY = p.y;
     tapCandidate = false;
+    clearHold();
     return;
   }
   dragging = false;
+  var wasHold = holdActive;
   var wasTap = tapCandidate;
   tapCandidate = false;
-  if (wasTap) {
+  clearHold();
+  if (wasTap && !wasHold) {
     ndc2.x = (e.clientX / window.innerWidth) * 2 - 1;
     ndc2.y = -(e.clientY / window.innerHeight) * 2 + 1;
     raycaster.setFromCamera(ndc2, camera);
@@ -2133,7 +2263,7 @@ window.addEventListener('pointerup', function (e) {
 });
 window.addEventListener('pointercancel', function (e) {
   delete activePointers[e.pointerId];
-  if (pointerIds().length === 0) { dragging = false; tapCandidate = false; }
+  if (pointerIds().length === 0) { dragging = false; tapCandidate = false; clearHold(); }
 });
 renderer.domElement.addEventListener('wheel', function (e) {
   e.preventDefault();
@@ -2223,6 +2353,136 @@ window.addEventListener('keydown', function (e) {
   else if (k === 's') { takeScreenshot(); }
   else if (k === 'r') { replayGather(); }
 });
+
+/* ============ 圣诞倒计时 ============ */
+function pad2(x) { return (x < 10 ? '0' : '') + x; }
+function tickCountdown() {
+  var now = new Date();
+  var target = new Date(now.getFullYear(), 11, 25, 0, 0, 0);
+  if (now > target) target = new Date(now.getFullYear() + 1, 11, 25, 0, 0, 0);
+  var diff = Math.max(0, target - now);
+  var d = Math.floor(diff / 86400000); diff -= d * 86400000;
+  var hh = Math.floor(diff / 3600000); diff -= hh * 3600000;
+  var mm = Math.floor(diff / 60000); diff -= mm * 60000;
+  var ss = Math.floor(diff / 1000);
+  $('cdD').textContent = pad2(d);
+  $('cdH').textContent = pad2(hh);
+  $('cdM').textContent = pad2(mm);
+  $('cdS').textContent = pad2(ss);
+}
+tickCountdown();
+setInterval(tickCountdown, 1000);
+
+/* ============ 摄像头 + MediaPipe 手势（懒加载 · 断网仅提示） ============ */
+var camVideo = $('camVideo');
+var hands = null, handsBusy = false, handsFailed = false, handsLoaded = false;
+var gestureNow = null, lastHandSend = 0;
+function setGestureStatus(t) { var el = $('gestureStatus'); if (el) el.textContent = t; }
+function startCamera() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    var ct = $('camTag'); if (ct) ct.textContent = '摄像头不可用';
+    setGestureStatus('摄像头不可用');
+    return;
+  }
+  navigator.mediaDevices.getUserMedia({ video: { width: 320, height: 240, facingMode: 'user' }, audio: false })
+    .then(function (stream) {
+      camVideo.srcObject = stream;
+      camVideo.play().then(initHands).catch(initHands);
+    })
+    .catch(function () {
+      var ct2 = $('camTag'); if (ct2) ct2.textContent = '摄像头不可用';
+      setGestureStatus('摄像头不可用');
+    });
+}
+function initHands() {
+  if (handsLoaded || handsFailed) return;
+  setGestureStatus('手势引擎加载中…');
+  var s = document.createElement('script');
+  s.src = 'https://fastly.jsdelivr.net/npm/@mediapipe/hands/hands.js';
+  s.onload = function () {
+    try {
+      hands = new window.Hands({
+        locateFile: function (f) { return 'https://fastly.jsdelivr.net/npm/@mediapipe/hands/' + f; }
+      });
+      hands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
+      hands.onResults(onHandResults);
+      handsLoaded = true;
+      setGestureStatus('请将手放入画面');
+    } catch (e) { handsFailed = true; setGestureStatus('手势引擎初始化失败'); }
+  };
+  s.onerror = function () { handsFailed = true; setGestureStatus('手势引擎需联网加载'); };
+  document.head.appendChild(s);
+}
+function dist3(a, b) {
+  var dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
+  return Math.sqrt(dx * dx + dy * dy + dz * dz);
+}
+function classifyGesture(lm) {
+  if (!lm || lm.length < 21) return null;
+  var wrist = lm[0];
+  var handSize = dist3(wrist, lm[9]) || 0.001;
+  function ext(tip, pip) { return dist3(lm[tip], wrist) > dist3(lm[pip], wrist) * 1.18; }
+  var index = ext(8, 6), middle = ext(12, 10), ring = ext(16, 14), pinky = ext(20, 18);
+  var n = (index ? 1 : 0) + (middle ? 1 : 0) + (ring ? 1 : 0) + (pinky ? 1 : 0);
+  var pinch = dist3(lm[4], lm[8]) < handSize * 0.34;
+  if (pinch && (middle || ring)) return 'pinch';
+  if (n >= 4) return 'open';
+  if (n <= 1) return 'fist';
+  return null;
+}
+function setActiveGesture(g) {
+  var items = document.querySelectorAll('.g-item');
+  for (var i = 0; i < items.length; i++) {
+    items[i].classList.toggle('active', items[i].getAttribute('data-g') === g);
+  }
+}
+function setModeUI(mode) {
+  setState(mode);
+  for (var i = 0; i < segBtns.length; i++) {
+    segBtns[i].classList.toggle('active', segBtns[i].getAttribute('data-mode') === mode);
+  }
+}
+function onHandResults(results) {
+  var g = null;
+  if (results.multiHandLandmarks && results.multiHandLandmarks.length) {
+    g = classifyGesture(results.multiHandLandmarks[0]);
+    setGestureStatus('手势识别中');
+  } else {
+    setGestureStatus('请将手放入画面');
+  }
+  var cb = $('cameraBox');
+  if (cb) cb.classList.toggle('live', !!g);
+  if (g !== gestureNow) {
+    gestureNow = g;
+    setActiveGesture(g);
+    if (g === 'open') {
+      setModeUI('scatter');
+    } else if (g === 'pinch') {
+      openDrawer('albumDrawer');
+    } else if (g === 'fist') {
+      setModeUI('tree');
+    }
+  }
+}
+$('camToggle').addEventListener('click', function (e) {
+  e.stopPropagation();
+  var box = $('cameraBox');
+  box.classList.toggle('collapsed');
+  this.textContent = box.classList.contains('collapsed') ? '⌄' : '⌃';
+  this.title = box.classList.contains('collapsed') ? '展开' : '收起';
+});
+if (IS_TOUCH) {
+  var hb = $('hintbar');
+  if (hb) hb.textContent = '滑动旋转 · 双指缩放 · 长按让星光绽放';
+}
+if (IS_MOBILE) {
+  var cb2 = $('cameraBox');
+  if (cb2) {
+    cb2.classList.add('collapsed');
+    var ct3 = $('camToggle');
+    if (ct3) { ct3.textContent = '⌄'; ct3.title = '展开'; }
+  }
+}
 
 /* ============ resize ============ */
 function applySize() {
@@ -2314,9 +2574,13 @@ function animate() {
   var alpha = 1 - Math.exp(-dt * 4.2);
   for (var i = 0; i < treeSystems.length; i++) updateTreeSystem(treeSystems[i], t, dt, alpha);
 
+  /* 按住绽放 */
+  holdBloom += ((holdActive ? 1 : 0) - holdBloom) * Math.min(1, dt * 5);
+  bloomPass.strength = curTheme.bloom * tweak.bloom * (1 + holdBloom * 0.55);
+
   /* 星核 */
   var starRamp = ss(2.8, 4.3, introT);
-  starGroup.starMat.emissiveIntensity = (2.0 + 0.5 * Math.sin(t * 1.1) + 0.3 * beatK) * (0.25 + 0.75 * starRamp);
+  starGroup.starMat.emissiveIntensity = (2.0 + 0.5 * Math.sin(t * 1.1) + 0.3 * beatK) * (0.25 + 0.75 * starRamp) * (1 + holdBloom * 0.6);
   starGroup.starHalo.material.opacity = (0.26 + 0.08 * Math.sin(t * 1.1) + 0.1 * beatK) * starRamp;
   starGroup.starMesh.scale.setScalar((1 + Math.sin(t * 3) * 0.05) * starRamp);
   starGroup.starHalo.scale.setScalar(starRamp * 0.6);
@@ -2378,11 +2642,57 @@ function animate() {
   updateGiftHover();
   pointLight.intensity = 0.55 + Math.sin(t * 3.1) * 0.1 + beatK * 0.3;
 
-  if (autoRotate && !dragging) yaw += dt * 0.35;
+  if (autoRotate && !dragging && !holdActive) yaw += dt * 0.35;
   updateCamera();
+
+  /* 手势识别（MediaPipe，节流 120ms） */
+  if (hands && handsLoaded && !handsFailed && camVideo && camVideo.readyState >= 2 && !handsBusy) {
+    var nowMs = performance.now();
+    if (nowMs - lastHandSend > 120) {
+      lastHandSend = nowMs;
+      handsBusy = true;
+      hands.send({ image: camVideo }).then(function () { handsBusy = false; }).catch(function () { handsBusy = false; });
+    }
+  }
   composer.render();
 }
 animate();
+window.__treeDbg = function () {
+  var sys0 = treeSystems[0];
+  var out = {
+    main: colorState.main,
+    themePos: themePos,
+    i0: Math.floor(themePos) % 5,
+    f: themePos - Math.floor(themePos),
+    hasInstColor: !!(sys0 && sys0.mesh.instanceColor)
+  };
+  if (out.hasInstColor) {
+    var arr = sys0.mesh.instanceColor.array;
+    var bc = sys0.baseCol;
+    var id = Math.round(bc[0] * 7);
+    out.instSample = Array.prototype.slice.call(arr, 0, 12);
+    out.baseSample = Array.prototype.slice.call(bc, 0, 12);
+    out.id0 = id;
+    var A = THEMES[out.i0], B = THEMES[(out.i0 + 1) % 5];
+    out.palA0 = A.pal[id].slice();
+    out.palB0 = B.pal[id].slice();
+    out.br0 = bc[1];
+  }
+  if (themedMats[0] && themedMats[0].defines) out.defines = themedMats[0].defines;
+  if (themedMats[0]) out.matCount = themedMats.length;
+  out.dbgInitSample = sys0.dbgInitSample;
+  if (themedMats[0] && themedMats[0].userData.shader) {
+    var vs = themedMats[0].userData.shader.vertexShader;
+    var i2 = vs.lastIndexOf('vInstColor');
+    out.vertSnippet = vs.slice(Math.max(0, i2 - 400), i2 + 220);
+    var i3 = vs.indexOf('#ifdef USE_INSTANCING_COLOR');
+    out.instancingDefineInTemplate = i3 >= 0;
+    out.templateHasUSE_INSTANCING = vs.indexOf('USE_INSTANCING') >= 0;
+  }
+  repaintTree();
+  out.instSample_after = Array.prototype.slice.call(sys0.mesh.instanceColor.array, 0, 12);
+  return out;
+};
 
 /* 加载画面淡出 */
 setTimeout(function () { $('loading').classList.add('hide'); }, 1100);
