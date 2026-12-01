@@ -380,7 +380,7 @@
     <button class="active" data-mode="tree">圣诞树</button>
     <button data-mode="scatter">星光漂浮</button>
   </span>
-  <button id="themeBtn">主题 · 霜月星穹</button>
+  <button id="themeBtn">主题 · 璀璨圣诞</button>
   <button id="waveBtn">光浪 · 关</button>
   <button id="musicBtn">音乐 · 开</button>
 </div>
@@ -398,7 +398,7 @@
       <button class="chip2" data-theme="0">极光秘境</button>
       <button class="chip2" data-theme="1">赛博霓虹</button>
       <button class="chip2" data-theme="2">鎏金圣殿</button>
-      <button class="chip2 active" data-theme="3">霜月星穹</button>
+      <button class="chip2 active" data-theme="3">璀璨圣诞</button>
       <button class="chip2" data-theme="4">炽焰极夜</button>
     </div>
     <div class="btnrow" style="margin-top:8px;">
@@ -2083,7 +2083,7 @@ var THEMES = [
   { name: '极光秘境', pal: pal(['#A8F2E0', '#6FD9C8', '#7EE08A', '#C2F0C8', '#E6FFF8', '#B49BF2', '#4E8FB8', '#F4F7FB']), bgTop: '#0a1a18', bgBot: '#000000', accent: '#7EE08A', bloom: 1.15 },
   { name: '赛博霓虹', pal: pal(['#FF5CF2', '#B44CFF', '#4CE6FF', '#7C5CFF', '#FF8AD8', '#E0F7FF', '#5C7CFF', '#FFFFFF']), bgTop: '#120a1c', bgBot: '#000000', accent: '#4CE6FF', bloom: 1.35 },
   { name: '鎏金圣殿', pal: pal(['#F2D9A6', '#FFD98A', '#E8B34B', '#FFE9C2', '#D98A3E', '#F7EBD6', '#C9A227', '#FFFFFF']), bgTop: '#1c140a', bgBot: '#000000', accent: '#E8B34B', bloom: 1.1 },
-  { name: '霜月星穹', pal: pal(['#CFE9FF', '#9BD1F2', '#7D9CC8', '#FFBBD9', '#F7A4CD', '#C9A9F2', '#F2D9A6', '#F4F7FB']), bgTop: '#1f101b', bgBot: '#000000', accent: '#FFBBD9', bloom: 1.2 },
+  { name: '璀璨圣诞', pal: pal(['#FFD98A', '#FF5964', '#9FD8FF', '#7EE0A3', '#FFB84D', '#FF8AD8', '#B49BF2', '#FFF4E0']), bgTop: '#141a30', bgBot: '#000000', accent: '#FFB84D', bloom: 0.8 },
   { name: '炽焰极夜', pal: pal(['#FF9A6B', '#FF6B4A', '#FFC27A', '#FFD9A6', '#E84A2A', '#FFE8D6', '#C9392A', '#FFFFFF']), bgTop: '#1c0a08', bgBot: '#000000', accent: '#FF9A6B', bloom: 1.25 }
 ];
 var themePos = 3.0, themeFlow = false, themeTarget = 3.0;
@@ -2097,7 +2097,7 @@ var IS_MOBILE = window.innerWidth < 760;
 var IS_TOUCH = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
 
 var tweak = {
-  bloom: 1.2, tempo: 1.0, aurora: 0.8, snow: 1.0, flowPeriod: 60,
+  bloom: 1.0, tempo: 1.0, aurora: 0.8, snow: 1.0, flowPeriod: 60,
   fxaa: true, fireworks: true, polaroid: true, festive: true, dpr2: false
 };
 var colorState = { main: null, accent: null, giftA: '#E05A5A', giftB: '#4FA06A', ball: '#E8B34B' };
@@ -2243,7 +2243,7 @@ function repaintTree() {
       var pa = A.pal[id], pb = B.pal[id];
       var h = pa[0] + shortArc(pb[0] - pa[0]) * f;
       var _s = Math.min(1, (pa[1] + (pb[1] - pa[1]) * f) * 2.05);
-      var _v = Math.min(1.08, (pa[2] + (pb[2] - pa[2]) * f) * 1.05);
+      var _v = Math.min(1.0, (pa[2] + (pb[2] - pa[2]) * f) * 0.92);
       hsvToRgbTmp(h / (Math.PI * 2), _s, _v);
       var r, g, b;
       if (sys.phantom) {
@@ -2409,7 +2409,7 @@ function heightId(h) {
   var r = Math.random();
   var arr = h < 0.4 ? PAL_IDS.bottom : (h < 0.75 ? PAL_IDS.mid : PAL_IDS.top);
   var id = arr[Math.floor(Math.random() * arr.length)];
-  if (r < 0.025) id = 7;
+  if (r < 0.012) id = 7;
   return id;
 }
 function createSystem(count, intensity, opts) {
