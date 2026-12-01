@@ -48,7 +48,7 @@
   }
   .cd-unit b{ display:block; font-size:22px; font-weight:600; color:#fff; font-variant-numeric:tabular-nums; }
   .cd-unit span{ display:block; margin-top:2px; font-size:11px; color:rgba(255,255,255,.55); letter-spacing:.1em; }
-  .hbtns{ display:flex; align-items:center; gap:10px; margin-top:20px; }
+  .hbtns{ display:flex; align-items:center; gap:10px; margin-top:20px; position:relative; }
   .album-btn{
     display:inline-flex; align-items:center; gap:10px; cursor:pointer;
     padding:12px 26px; border-radius:999px; font-size:16px; letter-spacing:.05em; font-family:inherit;
@@ -67,14 +67,26 @@
   }
   .gear-btn:hover{ background:rgba(255,158,207,.2); border-color:rgba(255,158,207,.8); transform:rotate(45deg); }
   .gear-btn:active{ transform:scale(.95) rotate(45deg); }
+  .gear-menu{
+    position:absolute; top:calc(100% + 8px); right:0; display:none; flex-direction:column; gap:6px;
+    background:rgba(14,10,22,.94); border:1px solid rgba(255,255,255,.14); border-radius:14px;
+    padding:8px; min-width:152px; box-shadow:0 12px 34px rgba(0,0,0,.5); z-index:16;
+  }
+  .gear-menu.open{ display:flex; }
+  .gear-menu button{
+    display:flex; align-items:center; gap:8px; background:none; border:none; color:#f6e9ee;
+    font-family:inherit; font-size:13px; letter-spacing:.05em; padding:10px 12px; border-radius:10px; cursor:pointer; text-align:left;
+  }
+  .gear-menu button:hover{ background:rgba(255,158,207,.16); }
 
   /* ---- 摄像头（可展开/收起 + 视频自动缩放） ---- */
   .camera{
     position:absolute; left:20px; bottom:20px; width:200px; aspect-ratio:4/3;
     border-radius:14px; overflow:hidden; background:rgba(10,8,16,.4);
     border:1.5px solid rgba(255,158,207,.65); box-shadow:0 0 22px rgba(255,158,207,.22);
-    transition:width .3s, border-radius .3s;
+    transition:width .3s, border-radius .3s, opacity .3s, border-color .3s, box-shadow .3s;
   }
+  .camera.live{ border-color:#4cd964; box-shadow:0 0 18px rgba(76,217,100,.3); }
   .camera video{ width:100%; height:100%; object-fit:cover; transform:scaleX(-1); display:block; animation:camzoom 16s ease-in-out infinite; }
   @keyframes camzoom{ 0%{ transform:scaleX(-1) scale(1); } 50%{ transform:scaleX(-1) scale(1.18); } 100%{ transform:scaleX(-1) scale(1); } }
   .camera .cam-tag{
@@ -92,7 +104,9 @@
   .camera.collapsed{
     width:auto; aspect-ratio:auto; border-radius:999px; padding:9px 14px;
     border-color:rgba(232,201,122,.8); box-shadow:0 0 18px rgba(232,201,122,.25);
+    opacity:.55;
   }
+  .camera.collapsed.live{ opacity:1; border-color:#4cd964; box-shadow:0 0 16px rgba(76,217,100,.35); }
   .camera.collapsed video{ display:none; }
   .camera.collapsed .cam-tag{ display:none; }
   .camera.collapsed .cam-pill{ display:flex; }
@@ -135,7 +149,9 @@
     padding:10px 24px; border-radius:999px; font-size:11px; letter-spacing:.25em; white-space:nowrap;
     background:rgba(10,14,30,.5); border:1px solid rgba(255,255,255,.1);
     color:rgba(255,255,255,.45); backdrop-filter:blur(8px);
+    transition:opacity .8s ease;
   }
+  .hintbar.fade{ opacity:0; pointer-events:none; }
 
   /* ---------- 弹窗面板 ---------- */
   .modal{
@@ -266,25 +282,27 @@
   .shimmer{ animation:shimmer 2.6s ease-in-out infinite; }
 
   @media (max-width:760px){
+    /* 极简模式：只留标题 + 一行倒计时 + 右上角菜单 + 底部摄像头 */
+    .kicker, .subtitle, .album-btn, .controls, .gestures{ display:none; }
     .camera{ width:120px; }
-    .gestures{ display:none; }
     .agrid{ grid-template-columns:repeat(3,1fr); }
     /* 手机版：底部弹出面板 + 安全区适配 */
     .modal{ align-items:flex-end; padding:0; }
     .panel{ width:100%; max-height:86vh; border-radius:20px 20px 0 0; padding-bottom:calc(22px + env(safe-area-inset-bottom)); }
-    header{ top:calc(2.5vh + env(safe-area-inset-top)); left:16px; }
-    h1{ font-size:clamp(38px,10vw,54px); }
-    .kicker{ font-size:11px; letter-spacing:.32em; }
-    .subtitle{ font-size:14px; margin-top:8px; letter-spacing:.1em; }
-    .countdown{ gap:6px; margin-top:12px; }
-    .cd-unit{ min-width:48px; padding:6px 8px; }
-    .cd-unit b{ font-size:18px; }
-    .cd-unit span{ font-size:10px; }
-    .hbtns{ margin-top:14px; }
-    .album-btn{ padding:10px 18px; font-size:14px; }
-    .gear-btn{ width:42px; height:42px; font-size:19px; }
-    .controls{ bottom:calc(14px + env(safe-area-inset-bottom)); }
-    .hintbar{ bottom:calc(66px + env(safe-area-inset-bottom)); font-size:9px; letter-spacing:.12em; padding:8px 14px; }
+    header{ top:calc(2.2vh + env(safe-area-inset-top)); left:16px; }
+    h1{ font-size:clamp(34px,9vw,44px); margin-top:0; }
+    .countdown{
+      display:inline-flex; align-items:baseline; gap:0; margin-top:8px;
+      padding:6px 12px; border-radius:999px; background:rgba(0,0,0,.25);
+      border:1px solid rgba(255,255,255,.1); backdrop-filter:blur(6px);
+    }
+    .countdown::before{ content:'距圣诞'; font-size:11px; color:rgba(255,255,255,.6); margin-right:6px; letter-spacing:.08em; }
+    .cd-unit{ min-width:0; padding:0; background:none; border:none; backdrop-filter:none; }
+    .cd-unit b{ font-size:12px; display:inline; }
+    .cd-unit span{ font-size:10px; display:inline; margin:0 2px 0 0; color:rgba(255,255,255,.5); }
+    .hbtns{ position:absolute; top:calc(2.2vh + env(safe-area-inset-top)); right:14px; margin-top:0; }
+    .gear-btn{ width:44px; height:44px; font-size:20px; }
+    .hintbar{ bottom:calc(58px + env(safe-area-inset-bottom)); font-size:9px; letter-spacing:.12em; padding:8px 14px; }
     .camera{ left:12px; bottom:calc(12px + env(safe-area-inset-bottom)); }
     .wheel-wrap{ flex-wrap:wrap; }
   }
@@ -307,6 +325,10 @@
     <div class="hbtns">
       <button class="album-btn" id="albumBtn"><span class="ic">📷</span>回忆相册</button>
       <button class="gear-btn" id="settingsBtn" title="圣诞布置">⚙</button>
+      <div class="gear-menu" id="gearMenu">
+        <button id="gmAlbum">📷 回忆相册</button>
+        <button id="gmSettings">🎄 圣诞布置</button>
+      </div>
     </div>
   </header>
 
@@ -1045,6 +1067,7 @@ if(SKIP_INTRO){
   introT = 99; introDone = true; introGone = true;
   $('intro').style.display = 'none';
   document.body.classList.add('entered');
+  if(IS_MOBILE) setTimeout(function(){ $('hintbar').classList.add('fade'); }, 4000);
 }
 
 function updateTreeSystem(sys, t, dt, alpha){
@@ -1186,6 +1209,7 @@ function finishIntro(){
   introEl.classList.add('hide');
   document.body.classList.add('entered');
   startMusic();
+  if(IS_MOBILE) setTimeout(function(){ $('hintbar').classList.add('fade'); }, 3500);
   setTimeout(startCamera, 500);
   setTimeout(function(){ introEl.style.display = 'none'; }, 1400);
 }
@@ -1257,6 +1281,7 @@ function onHandResults(results){
   } else {
     setGestureStatus('请将手放入画面');
   }
+  $('cameraBox').classList.toggle('live', !!g);
   if(g !== gestureNow){
     gestureNow = g;
     setActiveGesture(g);
@@ -1424,8 +1449,26 @@ $('albumInput').addEventListener('change', function(e){
   e.target.value = '';
 });
 
-// ---- 设置面板 ----
-$('settingsBtn').addEventListener('click', function(){ openPanel('settingsPanel'); });
+// ---- 设置入口（手机：右上角菜单；电脑：直接打开面板） ----
+var gearMenu = $('gearMenu');
+$('settingsBtn').addEventListener('click', function(){
+  if(IS_MOBILE){ gearMenu.classList.toggle('open'); }
+  else { openPanel('settingsPanel'); }
+});
+$('gmAlbum').addEventListener('click', function(){
+  gearMenu.classList.remove('open');
+  refreshAlbum();
+  openPanel('albumPanel');
+});
+$('gmSettings').addEventListener('click', function(){
+  gearMenu.classList.remove('open');
+  openPanel('settingsPanel');
+});
+window.addEventListener('pointerdown', function(e){
+  if(gearMenu.classList.contains('open') && !gearMenu.contains(e.target) && e.target !== $('settingsBtn')){
+    gearMenu.classList.remove('open');
+  }
+});
 
 var segBtns = document.querySelectorAll('.seg button');
 for(var s=0;s<segBtns.length;s++){
