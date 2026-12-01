@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>Merry Christmas · 电子圣诞树</title>
+<style>
+  *{ box-sizing:border-box; margin:0; padding:0; }
+  html,body{ height:100%; }
+  body{
+    overflow:hidden;
+    background:#000000;
+    color:#e8e2d8;
+    font-family:Georgia,'Times New Roman','Noto Serif SC','Songti SC','SimSun',serif;
+    -webkit-user-select:none; user-select:none;
+    touch-action:manipulation; -webkit-tap-highlight-color:transparent;
+    overscroll-behavior:none;
+  }
+  #scene{ position:fixed; inset:0; z-index:1; }
+  #scene canvas{ display:block; touch-action:none; }
+
+  /* ---------- 主界面（静奢纸品 · 无框衬线标题 / 烟熏暗玻璃功能条） ---------- */
+  .ui{ opacity:0; transition:opacity 1.1s ease .1s; pointer-events:none; }
+  body.entered .ui{ opacity:1; pointer-events:auto; }
+  .serif-title{
+    position:fixed; top:4.2vh; left:4vw; z-index:12;
+    font-style:italic; font-weight:500; font-size:clamp(32px,4.4vw,54px);
+    letter-spacing:.015em; color:#efe9df;
+    text-shadow:0 0 22px rgba(255,244,220,.16);
+    transition:opacity 1.2s ease;
+  }
+  .topbar{
+    position:fixed; top:16px; right:16px; z-index:14;
+    display:flex; gap:2px; padding:6px;
+    background:rgba(22,20,18,.55);
+    -webkit-backdrop-filter:blur(12px) saturate(.9); backdrop-filter:blur(12px) saturate(.9);
+    border:1px solid rgba(232,226,216,.12); border-radius:7px;
+  }
+  .topbar button{
+    background:transparent; border:none; cursor:pointer;
+    font-family:inherit; font-size:11px; letter-spacing:.18em; color:#cfc8ba;
+    padding:8px 12px; border-radius:5px; transition:.18s;
+  }
+  .topbar button:hover{ background:rgba(232,226,216,.08); color:#f4efe6; }
+  .bottombar{
+    position:fixed; bottom:16px; left:50%; transform:translateX(-50%); z-index:14;
+    display:flex; gap:2px; padding:6px; flex-wrap:wrap; justify-content:center; max-width:96vw;
+    background:rgba(22,20,18,.55);
+    -webkit-backdrop-filter:blur(12px) saturate(.9); backdrop-filter:blur(12px) saturate(.9);
+    border:1px solid rgba(232,226,216,.13); border-radius:9px;
+  }
+  .bottombar .seg{ display:flex; gap:2px; margin-right:6px; }
+  .bottombar button{
+    background:transparent; border:none; cursor:pointer;
+    font-family:inherit; font-size:11px; letter-spacing:.18em; color:rgba(232,226,216,.55);
+    padding:8px 12px; border-radius:5px; transition:.18s;
+  }
+  .bottombar button:hover{ color:#f4efe6; }
+  .bottombar button.active, .bottombar button.on{ color:#f4efe6; background:rgba(232,226,216,.1); }
+
+  .corner-frame{
+    position:fixed; pointer-events:none; z-index:12; display:none; width:64px; height:64px; transform:translate(-50%,-50%);
+  }
+  .corner-frame i{ position:absolute; width:14px; height:14px; border:1.5px solid #e8e2d8; }
+  .corner-frame i:nth-child(1){ top:0; left:0; border-right:none; border-bottom:none; }
+  .corner-frame i:nth-child(2){ top:0; right:0; border-left:none; border-bottom:none; }
+  .corner-frame i:nth-child(3){ bottom:0; left:0; border-right:none; border-top:none; }
+  .corner-frame i:nth-child(4){ bottom:0; right:0; border-left:none; border-top:none; }
+
+  /* ---------- 纯净沉浸模式 ---------- */
+  body.immersed .serif-title, body.immersed .topbar, body.immersed .bottombar,
+  body.immersed .corner-frame, body.immersed .intro .skip, body.immersed .intro .replay{
+    opacity:0 !important; pointer-events:none !important;
+  }
+
+  /* ---------- 抽屉 / 弹窗（哑光炭黑纸 + 发丝边框） ---------- */
+  .backdrop{
+    position:fixed; inset:0; z-index:55; background:rgba(5,4,3,.5);
+    opacity:0; pointer-events:none; transition:opacity .3s;
+  }
+  .backdrop.on{ opacity:1; pointer-events:auto; }
+  .drawer{
+    position:fixed; top:0; right:0; z-index:60; height:100dvh; width:min(384px,92vw);
+    background:rgba(18,17,15,.97); border-left:1px solid rgba(232,226,216,.13);
+    transform:translateX(105%); transition:transform .38s cubic-bezier(.3,.1,.2,1);
+    overflow-y:auto; padding:22px 22px calc(22px + env(safe-area-inset-bottom));
+    -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px);
+  }
+  .drawer.open{ transform:none; }
+  .modal{
+    position:fixed; inset:0; z-index:70; display:none; align-items:center; justify-content:center;
+    background:rgba(5,4,3,.62); padding:18px;
+  }
+  .modal.open{ display:flex; }
+  .panel{
+    width:min(470px,94vw); max-height:88vh; overflow-y:auto;
+    background:#151412; border:1px solid rgba(232,226,216,.13);
+    border-radius:10px; padding:22px 24px; box-shadow:0 24px 70px rgba(0,0,0,.7);
+  }
+  .p-head{ display:flex; align-items:center; gap:12px; margin-bottom:14px; }
+  .p-head b{ font-size:16px; font-weight:500; letter-spacing:.3em; color:#e8e2d8; }
+  .p-count{ font-size:11px; color:rgba(232,226,216,.45); letter-spacing:.1em; }
+  .p-close{ margin-left:auto; width:30px; height:30px; border-radius:50%; cursor:pointer; background:transparent; color:#cfc8ba; border:1px solid rgba(232,226,216,.2); font-size:16px; font-family:inherit; }
+  .p-close:hover{ color:#f4efe6; border-color:rgba(232,226,216,.55); }
+  .p-foot{ margin-top:12px; font-size:10px; color:rgba(232,226,216,.35); text-align:center; letter-spacing:.08em; }
+
+  .set-sec{ padding:13px 0; border-top:1px solid rgba(232,226,216,.08); }
+  .set-sec:first-of-type{ border-top:none; }
+  .set-title{ font-size:12px; letter-spacing:.3em; color:#cfc8ba; margin-bottom:9px; }
+  .row{ display:flex; align-items:center; justify-content:space-between; font-size:12px; color:rgba(232,226,216,.8); margin-bottom:7px; letter-spacing:.08em; }
+  .row b{ font-size:13px; color:#e8e2d8; font-weight:500; }
+  .btnrow{ display:flex; gap:8px; margin-top:4px; flex-wrap:wrap; }
+  .sbtn{
+    cursor:pointer; font-family:inherit; font-size:11px; letter-spacing:.18em; color:#cfc8ba;
+    background:transparent; border:1px solid rgba(232,226,216,.25); border-radius:2px; padding:8px 14px; transition:.18s;
+  }
+  .sbtn:hover{ color:#f4efe6; border-color:rgba(232,226,216,.6); }
+  .sbtn.on{ background:rgba(232,226,216,.12); color:#f4efe6; }
+  .track-name{ font-size:11px; color:rgba(232,226,216,.5); margin-bottom:8px; word-break:break-all; letter-spacing:.05em; }
+
+  .chips{ display:flex; flex-wrap:wrap; gap:7px; }
+  .chip2{
+    cursor:pointer; font-family:inherit; font-size:11px; letter-spacing:.12em; color:#cfc8ba;
+    background:transparent; border:1px solid rgba(232,226,216,.2); border-radius:2px; padding:7px 12px; transition:.18s;
+  }
+  .chip2:hover{ color:#f4efe6; border-color:rgba(232,226,216,.55); }
+  .chip2.active{ background:rgba(232,226,216,.13); color:#f4efe6; border-color:rgba(232,226,216,.55); }
+
+  input[type=range]{ width:100%; accent-color:#d8d2c6; margin:4px 0 10px; cursor:pointer; }
+
+  .crow{
+    display:flex; align-items:center; gap:10px; font-size:12px; color:rgba(232,226,216,.8); letter-spacing:.1em;
+    padding:8px 10px; border-radius:4px; border:1px solid rgba(232,226,216,.12);
+    margin-top:8px; cursor:pointer; transition:.15s;
+  }
+  .crow.active{ border-color:rgba(232,226,216,.5); }
+  .cdot{ width:20px; height:20px; border-radius:50%; border:1px solid rgba(232,226,216,.4); flex:none; }
+
+  .wheel-wrap{ display:flex; align-items:center; gap:14px; margin-top:12px; flex-wrap:wrap; }
+  .wheel-box{ position:relative; width:104px; height:104px; flex:none; cursor:crosshair; }
+  #wheel{ width:104px; height:104px; border-radius:50%; display:block; touch-action:none; }
+  .presets{ display:grid; grid-template-columns:repeat(4,28px); gap:7px; }
+  .chip{ width:28px; height:28px; border-radius:50%; cursor:pointer; border:1px solid rgba(232,226,216,.3); }
+  .chip:hover{ border-color:#e8e2d8; transform:scale(1.1); }
+
+  /* ---------- 暗房影集抽屉 ---------- */
+  .agrid{ display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
+  .acell{
+    aspect-ratio:4/5; border-radius:4px; position:relative; cursor:pointer;
+    background-color:rgba(232,226,216,.04); background-size:cover; background-position:center;
+    border:1px solid rgba(232,226,216,.12);
+  }
+  .acell.add{
+    display:flex; align-items:center; justify-content:center; font-size:26px; color:#cfc8ba;
+    border:1px dashed rgba(232,226,216,.3);
+  }
+  .acell.add:hover{ background:rgba(232,226,216,.06); }
+  .acell .del{
+    position:absolute; top:4px; right:4px; width:20px; height:20px; border-radius:50%;
+    background:rgba(8,7,6,.7); color:#d8d2c6; border:1px solid rgba(232,226,216,.2); font-size:12px; cursor:pointer;
+    opacity:0; transition:.15s; font-family:inherit; line-height:1;
+  }
+  .acell:hover .del{ opacity:1; }
+  .acell .del:hover{ border-color:rgba(232,226,216,.7); }
+
+  /* ---------- 拍立得灯箱 ---------- */
+  .lb-stage{ perspective:900px; cursor:crosshair; transition:transform .12s ease-out; }
+  #lbCanvas{ width:100%; height:auto; display:block; border-radius:6px; }
+
+  /* ---------- 3D 贺卡 ---------- */
+  .gcard{ perspective:1700px; width:min(460px,86vw); margin:0 auto; position:relative; }
+  .gcard-inner{
+    position:relative; width:100%; aspect-ratio:16/21;
+    transform-style:preserve-3d; transition:transform 1.3s cubic-bezier(.3,.1,.2,1);
+  }
+  .gcard-face{
+    position:absolute; inset:0; -webkit-backface-visibility:hidden; backface-visibility:hidden;
+    border-radius:10px; overflow:hidden;
+    box-shadow:0 24px 60px rgba(0,0,0,.6);
+  }
+  .gcard-front{ background:#F6F1E4; }
+  .gcard-front canvas{ width:100%; height:100%; display:block; }
+  .gcard-back{
+    background:#F6F1E4; transform:rotateY(180deg);
+    display:grid; grid-template-columns:1fr 1fr; gap:0;
+  }
+  .gcard-page{ padding:14px; display:flex; flex-direction:column; }
+  .gcard-left{ background:#F3EEE3; border-right:1px solid rgba(90,80,66,.25); align-items:center; justify-content:center; }
+  .gcard-left canvas{ width:100%; height:auto; display:block; }
+  .gcard-right{ background:#F6F1E4; }
+  .gcard-right textarea{
+    flex:1; width:100%; border:none; outline:none; resize:none; background:transparent;
+    font-family:inherit; font-size:13px; line-height:29px; color:rgba(60,55,45,.9); letter-spacing:.03em;
+    background-image:repeating-linear-gradient(transparent, transparent 28px, rgba(120,150,150,.28) 29px);
+    padding:10px 6px;
+  }
+  .seal{
+    position:absolute; right:9%; bottom:7%; width:56px; height:56px; cursor:pointer;
+    border-radius:47% 53% 51% 49% / 52% 47% 53% 48%;
+    background:radial-gradient(circle at 34% 30%, #9c3b33 0%, #6e2620 55%, #4d1815 100%);
+    box-shadow:inset 0 3px 8px rgba(255,255,255,.14), inset 0 -4px 8px rgba(0,0,0,.35), 0 4px 14px rgba(0,0,0,.35);
+    transition:transform .25s;
+  }
+  .seal:hover{ transform:scale(1.08) rotate(-4deg); }
+
+  /* ---------- 开场 ---------- */
+  .intro{
+    position:fixed; inset:0; z-index:40; cursor:pointer;
+    display:flex; flex-direction:column; justify-content:flex-end; align-items:center;
+    padding-bottom:clamp(40px,7vh,90px); text-align:center; background:#000000;
+  }
+  .intro.hide{ opacity:0; pointer-events:none; transition:opacity 1.2s ease; }
+  .intro .skip{
+    position:absolute; top:16px; right:16px; cursor:pointer; font-family:inherit;
+    padding:7px 13px; border-radius:2px; border:1px solid rgba(232,226,216,.25);
+    background:transparent; color:#cfc8ba; font-size:11px; letter-spacing:.2em;
+  }
+  .intro .skip:hover{ color:#f4efe6; border-color:rgba(232,226,216,.6); }
+  .intro .replay{
+    position:absolute; bottom:18px; right:18px; cursor:pointer; font-family:inherit;
+    padding:7px 13px; border-radius:2px; border:1px solid rgba(232,226,216,.25);
+    background:transparent; color:#cfc8ba; font-size:11px; letter-spacing:.2em;
+  }
+  .intro .replay:hover{ color:#f4efe6; border-color:rgba(232,226,216,.6); }
+  .intro .greeting{ pointer-events:none; padding:0 18px; }
+  .intro .greeting .hint{
+    font-size:11px; letter-spacing:.34em; color:rgba(232,226,216,.6);
+    opacity:0; transition:opacity .7s;
+  }
+  .intro .greeting .hint.on{ opacity:1; animation:shimmer 2.8s ease-in-out infinite; }
+  @keyframes shimmer{ 0%,100%{opacity:.45;} 50%{opacity:1;} }
+
+  .full{
+    position:fixed; inset:0; z-index:50; display:flex; flex-direction:column;
+    align-items:center; justify-content:center; text-align:center; padding:24px; background:#000000;
+    transition:opacity .7s ease, visibility 0s .7s;
+  }
+  .full.hide{ opacity:0; pointer-events:none; visibility:hidden; }
+  .loader{ width:34px; height:34px; border-radius:50%; border:1px solid rgba(232,226,216,.2); border-top-color:#e8e2d8; animation:spin 1s linear infinite; margin-bottom:22px; }
+  @keyframes spin{ to{ transform:rotate(360deg); } }
+  .loading-text{ font-style:italic; letter-spacing:.18em; color:#9c948a; font-size:13px; }
+
+  @media (max-width:760px){
+    .topbar{ top:calc(3vh + 52px + env(safe-area-inset-top)); right:10px; padding:4px; }
+    .topbar button{ font-size:10px; padding:8px 9px; letter-spacing:.1em; }
+    .bottombar{ bottom:calc(10px + env(safe-area-inset-bottom)); padding:4px; }
+    .bottombar button{ font-size:10px; padding:8px 9px; letter-spacing:.1em; }
+    .serif-title{ top:3vh; left:6vw; font-size:clamp(30px,9.5vw,42px); }
+    .drawer{ width:100vw; }
+    .modal{ align-items:flex-end; padding:0; }
+    .panel{ width:100%; max-height:86vh; border-radius:12px 12px 0 0; padding-bottom:calc(22px + env(safe-area-inset-bottom)); }
+    .agrid{ grid-template-columns:repeat(3,1fr); }
+  }
+</style>
+</head>
+<body>
+<div id="scene"></div>
+
+<div class="serif-title ui" id="serifTitle">Merry Christmas</div>
+
+<div class="topbar ui" id="topbar">
+  <button id="topReplay" title="重播聚拢动画（R）">重播</button>
+  <button id="btnAlbum" title="暗房影集">影集</button>
+  <button id="btnTweak" title="光影微调">微调</button>
+  <button id="btnShot" title="高清截图（S）">截图</button>
+  <button id="btnImmerse" title="纯净沉浸模式（H）">沉浸</button>
+</div>
+
+<div class="bottombar ui" id="bottombar">
+  <span class="seg">
+    <button class="active" data-mode="tree">圣诞树</button>
+    <button data-mode="scatter">星光漂浮</button>
+  </span>
+  <button id="themeBtn">主题 · 霜月星穹</button>
+  <button id="waveBtn">光浪 · 关</button>
+  <button id="musicBtn">音乐 · 开</button>
+</div>
+
+<div class="corner-frame" id="cornerFrame"><i></i><i></i><i></i><i></i></div>
+
+<!-- 光影微调抽屉 -->
+<div class="backdrop" id="tweakBack"></div>
+<div class="drawer" id="tweakDrawer">
+  <div class="p-head"><b>光影微调</b><button class="p-close" data-close="tweakDrawer">×</button></div>
+
+  <div class="set-sec">
+    <div class="set-title">配色主题</div>
+    <div class="chips" id="themeChips">
+      <button class="chip2" data-theme="0">极光秘境</button>
+      <button class="chip2" data-theme="1">赛博霓虹</button>
+      <button class="chip2" data-theme="2">鎏金圣殿</button>
+      <button class="chip2 active" data-theme="3">霜月星穹</button>
+      <button class="chip2" data-theme="4">炽焰极夜</button>
+    </div>
+    <div class="btnrow" style="margin-top:8px;">
+      <button class="sbtn" id="flowToggle">流光轮换 · 关</button>
+    </div>
+  </div>
+
+  <div class="set-sec">
+    <div class="set-title">树冠光浪</div>
+    <div class="chips" id="waveChips">
+      <button class="chip2 active" data-wave="0">关</button>
+      <button class="chip2" data-wave="1">上行</button>
+      <button class="chip2" data-wave="2">下行</button>
+      <button class="chip2" data-wave="3">螺旋</button>
+      <button class="chip2" data-wave="4">呼吸</button>
+    </div>
+  </div>
+
+  <div class="set-sec">
+    <div class="set-title">渲染</div>
+    <div class="row"><span>Bloom 辉光</span><b id="sBloomV">1.20</b></div>
+    <input type="range" id="sBloom" min="0.3" max="2.5" step="0.05" />
+    <div class="btnrow">
+      <button class="sbtn" id="tFxaa">FXAA · 开</button>
+      <button class="sbtn" id="tDpr">2×DPR 超清 · 关</button>
+    </div>
+  </div>
+
+  <div class="set-sec">
+    <div class="set-title">圣诞音乐 · 水晶八音盒</div>
+    <div class="track-name" id="trackName">We Wish You a Merry Christmas（程序合成）</div>
+    <div class="btnrow">
+      <button class="sbtn" id="musicToggle">暂停音乐</button>
+      <button class="sbtn" id="uploadMusicBtn">上传本地音乐</button>
+    </div>
+    <div class="row" style="margin-top:10px;"><span>节拍 Tempo</span><b id="sTempoV">1.00x</b></div>
+    <input type="range" id="sTempo" min="0.6" max="1.5" step="0.05" />
+  </div>
+
+  <div class="set-sec">
+    <div class="set-title">氛围</div>
+    <div class="row"><span>极光 Aurora</span><b id="sAuroraV">0.80</b></div>
+    <input type="range" id="sAurora" min="0" max="2" step="0.05" />
+    <div class="row"><span>飘雪 Snow</span><b id="sSnowV">1.00</b></div>
+    <input type="range" id="sSnow" min="0" max="2" step="0.05" />
+    <div class="row"><span>流光周期</span><b id="sFlowV">60s</b></div>
+    <input type="range" id="sFlow" min="15" max="180" step="5" />
+    <div class="btnrow">
+      <button class="sbtn" id="tFw">自动烟花 · 开</button>
+      <button class="sbtn" id="tPolaroid">拍立得 · 开</button>
+      <button class="sbtn" id="tFestive">节日花体字 · 开</button>
+    </div>
+  </div>
+
+  <div class="set-sec">
+    <div class="set-title">星光粒子</div>
+    <div class="row"><span>数量</span><b id="ptCountLabel">55000</b></div>
+    <input type="range" id="ptCount" min="2000" max="60000" step="200" />
+  </div>
+
+  <div class="set-sec">
+    <div class="set-title">礼物盒与彩球</div>
+    <div class="row"><span>礼物盒</span><b id="giftCountLabel">220</b></div>
+    <input type="range" id="giftCount" min="100" max="1000" step="10" />
+    <div class="row"><span>彩球</span><b id="ballCountLabel">220</b></div>
+    <input type="range" id="ballCount" min="100" max="1000" step="10" />
+    <div class="crow" data-key="giftA">礼盒 A<span class="cdot" id="giftADot" style="background:#E05A5A"></span></div>
+    <div class="crow" data-key="giftB">礼盒 B<span class="cdot" id="giftBDot" style="background:#4FA06A"></span></div>
+    <div class="crow" data-key="ball">彩球<span class="cdot" id="ballDot" style="background:#E8B34B"></span></div>
+    <div class="crow active" data-key="accent">点缀色<span class="cdot" id="accentDot" style="background:#FFBBD9"></span></div>
+    <div class="wheel-wrap">
+      <div class="wheel-box"><canvas id="wheel" width="104" height="104"></canvas></div>
+      <div class="presets" id="presets">
+        <div class="chip" data-v="#E64545" title="红" style="background:#E64545"></div>
+        <div class="chip" data-v="#FFD54A" title="黄" style="background:#FFD54A"></div>
+        <div class="chip" data-v="#4A90E2" title="蓝" style="background:#4A90E2"></div>
+        <div class="chip" data-v="#4FA06A" title="绿" style="background:#4FA06A"></div>
+        <div class="chip" data-v="#FF9ECF" title="粉" style="background:#FF9ECF"></div>
+        <div class="chip" data-v="#E8B34B" title="金" style="background:#E8B34B"></div>
+        <div class="chip" data-v="#FFFFFF" title="白" style="background:#FFFFFF"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 暗房影集抽屉 -->
+<div class="backdrop" id="albumBack"></div>
+<div class="drawer" id="albumDrawer">
+  <div class="p-head"><b>暗房影集</b><span class="p-count" id="albumCount">6张</span><button class="p-close" data-close="albumDrawer">×</button></div>
+  <div class="agrid" id="albumGrid"></div>
+  <div class="p-foot" id="albumNote">点击照片进入灯箱 · 悬停可删除 · 拖拽图片到页面即可冲印挂树</div>
+</div>
+
+<!-- 拍立得灯箱 -->
+<div class="modal" id="lightboxPanel">
+  <div class="panel" style="width:min(430px,94vw);">
+    <div class="p-head"><b>拍立得灯箱</b><button class="p-close" data-close="lightboxPanel">×</button></div>
+    <div class="lb-stage" id="lbStage">
+      <canvas id="lbCanvas" width="640" height="800"></canvas>
+    </div>
+    <div class="chips" style="margin-top:12px;">
+      <button class="chip2 active" data-f="warm">暖冬胶片</button>
+      <button class="chip2" data-f="fuji">富士青冷</button>
+      <button class="chip2" data-f="gold">鎏金梦境</button>
+      <button class="chip2" data-f="bw">黑白银盐</button>
+    </div>
+    <div class="btnrow" style="margin-top:12px;">
+      <button class="sbtn" id="lbUpload">替换照片</button>
+      <button class="sbtn" id="lbCard">设为贺卡插图</button>
+      <button class="sbtn" id="lbExport">导出 PNG</button>
+    </div>
+  </div>
+</div>
+
+<!-- 许愿档案卡 -->
+<div class="modal" id="wishPanel">
+  <div class="panel" style="width:min(400px,92vw); background:#181816;">
+    <div class="p-head"><b>许愿档案</b><span class="p-count" id="wishGiftName">礼盒 · 1</span><button class="p-close" data-close="wishPanel">×</button></div>
+    <textarea id="wishText" rows="3" placeholder="写下你的新年心愿…" style="width:100%; background:rgba(232,226,216,.04); border:1px solid rgba(232,226,216,.16); border-radius:4px; color:#e8e2d8; font-family:inherit; font-size:13px; letter-spacing:.06em; padding:12px; resize:none; line-height:1.7;"></textarea>
+    <div class="btnrow" style="margin-top:12px;">
+      <button class="sbtn" id="wishLaunch">放飞心愿</button>
+    </div>
+  </div>
+</div>
+
+<!-- 3D 贺卡 -->
+<div class="modal" id="cardPanel">
+  <div class="panel" style="width:min(560px,94vw); background:transparent; border:none; box-shadow:none; overflow:visible;">
+    <div class="p-head" style="justify-content:flex-end;"><button class="p-close" data-close="cardPanel" style="margin-left:0;">×</button></div>
+    <div class="gcard" id="gcard">
+      <div class="gcard-inner" id="gcardInner">
+        <div class="gcard-face gcard-front">
+          <canvas id="cardCover" width="640" height="840"></canvas>
+          <div class="seal" id="sealBtn" title="启封贺卡"></div>
+        </div>
+        <div class="gcard-face gcard-back">
+          <div class="gcard-page gcard-left">
+            <canvas id="cardLeft" width="300" height="420"></canvas>
+          </div>
+          <div class="gcard-page gcard-right">
+            <textarea id="letterText" placeholder="写一封信，寄给重要的人…"></textarea>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="btnrow" style="margin-top:14px; justify-content:center;">
+      <button class="sbtn" id="cardLantern">放飞星灯</button>
+      <button class="sbtn" id="cardExport">导出 PNG</button>
+    </div>
+  </div>
+</div>
+
+<div class="intro" id="intro">
+  <button class="skip" id="skipBtn">跳过 ›</button>
+  <button class="replay" id="replayBtn">↻ 重播聚拢</button>
+  <div class="greeting">
+    <div class="hint" id="introHint"></div>
+  </div>
+</div>
+
+<div class="full" id="loading">
+  <div class="loader"></div>
+  <div class="loading-text">Lighting up the Christmas Tree…</div>
+</div>
+
+<input type="file" id="albumInput" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden />
+<input type="file" id="musicInput" accept="audio/*" hidden />
+<input type="file" id="lbInput" accept="image/jpeg,image/png,image/webp,image/gif" hidden />
+
+<script>/*__THREE_MIN__*/</script>
+<script>/*__THREE_EXAMPLES__*/</script>
+<script>/*__APP__*/</script>
+</body>
+</html>
