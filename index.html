@@ -310,7 +310,7 @@
   .loading-text{ font-style:italic; letter-spacing:.18em; color:#9c948a; font-size:13px; }
 
   @media (max-width:760px){
-    .topbar{ top:calc(3vh + 52px + env(safe-area-inset-top)); right:10px; padding:4px; }
+    .topbar{ top:calc(3vh + 78px + env(safe-area-inset-top)); right:10px; padding:4px; }
     .topbar button{ font-size:10px; padding:8px 9px; letter-spacing:.1em; }
     .bottombar{ bottom:calc(10px + env(safe-area-inset-bottom)); padding:4px; }
     .bottombar button{ font-size:10px; padding:8px 9px; letter-spacing:.1em; }
@@ -321,7 +321,7 @@
     .camera{ width:120px; height:96px; left:12px; bottom:calc(96px + env(safe-area-inset-bottom)); }
     .camera.collapsed{ height:32px; width:auto; }
     .gestures{ display:none; }
-    .drawer{ width:100vw; }
+    .drawer{ width:100vw; background:rgba(16,15,13,.74); -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px); }
     .modal{ align-items:flex-end; padding:0; }
     .panel{ width:100%; max-height:86vh; border-radius:12px 12px 0 0; padding-bottom:calc(22px + env(safe-area-inset-bottom)); }
     .agrid{ grid-template-columns:repeat(3,1fr); }
@@ -2233,8 +2233,8 @@ function repaintTree() {
       var br = bc[i * 3 + 1];
       var pa = A.pal[id], pb = B.pal[id];
       var h = pa[0] + shortArc(pb[0] - pa[0]) * f;
-      var _s = Math.min(1, (pa[1] + (pb[1] - pa[1]) * f) * 1.55);
-      var _v = Math.min(1.12, (pa[2] + (pb[2] - pa[2]) * f) * 1.04);
+      var _s = Math.min(1, (pa[1] + (pb[1] - pa[1]) * f) * 2.05);
+      var _v = Math.min(1.08, (pa[2] + (pb[2] - pa[2]) * f) * 1.05);
       hsvToRgbTmp(h / (Math.PI * 2), _s, _v);
       var r, g, b;
       if (sys.phantom) {
@@ -2400,7 +2400,7 @@ function heightId(h) {
   var r = Math.random();
   var arr = h < 0.4 ? PAL_IDS.bottom : (h < 0.75 ? PAL_IDS.mid : PAL_IDS.top);
   var id = arr[Math.floor(Math.random() * arr.length)];
-  if (r < 0.05) id = 7;
+  if (r < 0.025) id = 7;
   return id;
 }
 function createSystem(count, intensity, opts) {
@@ -3841,10 +3841,10 @@ $('ballCount').addEventListener('input', function () {
 });
 
 /* ---- 调色盘 ---- */
-var activeColorRow = 'accent';
+var activeColorRow = 'main';
 var dotMap = { main: 'mainDot', accent: 'accentDot', giftA: 'giftADot', giftB: 'giftBDot', ball: 'ballDot' };
 var autoChip = document.querySelector('#presets .auto-chip');
-if (autoChip) autoChip.style.display = 'none';
+if (autoChip) autoChip.style.display = '';
 var crowEls = document.querySelectorAll('.crow');
 for (var c2 = 0; c2 < crowEls.length; c2++) {
   crowEls[c2].addEventListener('click', function () {
@@ -3854,6 +3854,7 @@ for (var c2 = 0; c2 < crowEls.length; c2++) {
     drawWheel();
   });
 }
+if (crowEls.length && crowEls[0]) crowEls[0].classList.add('active');
 var chips = document.querySelectorAll('#presets .chip');
 for (var c3 = 0; c3 < chips.length; c3++) {
   chips[c3].addEventListener('click', function () {
@@ -3954,20 +3955,21 @@ function wheelPick(e) {
   if (dist < 2) return;
   var hue = (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
   var sat = Math.min(1, dist / 52);
-  colorState[activeColorRow] = hsvToHex(hue, sat, 0.55);
+  colorState[activeColorRow] = hsvToHex(hue, sat, 0.9);
   refreshDots();
   applyColor(activeColorRow);
   drawWheel();
 }
 wheelCv.addEventListener('pointerdown', function (e) {
   e.preventDefault();
-  wheelCv.setPointerCapture(e.pointerId);
+  try { wheelCv.setPointerCapture(e.pointerId); } catch (err) { }
   wheelPick(e);
   var move = function (ev) { wheelPick(ev); };
   var up = function () { wheelCv.removeEventListener('pointermove', move); wheelCv.removeEventListener('pointerup', up); };
   wheelCv.addEventListener('pointermove', move);
   wheelCv.addEventListener('pointerup', up);
 });
+window.__wheelPick = function (cx, cy) { wheelPick({ clientX: cx, clientY: cy }); };
 refreshDots();
 drawWheel();
 
