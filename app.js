@@ -1273,6 +1273,14 @@ function updatePhotos(t, dt) {
     var p = photos[j];
     p.visible = tweak.polaroid;
     p.material.opacity += (1 - p.material.opacity) * alpha;
+    if (p === pickedPhoto) {
+      /* 被捏合摘下的照片：飞到镜头正前方 3.2 处，面向镜头 */
+      tmpV.set(0, 0, -1).applyQuaternion(camera.quaternion);
+      p.position.lerp(_pickTmp.copy(camera.position).addScaledVector(tmpV, 3.2), alpha * 2.4);
+      p.scale.setScalar(p.scale.x + (1.15 - p.scale.x) * alpha * 2.4);
+      p.lookAt(camera.position);
+      continue;
+    }
     if (state === 'tree') {
       p.position.lerp(p.userData.ornament, alpha);
       tmpV.set(p.position.x, 0, p.position.z).normalize();
@@ -1528,11 +1536,13 @@ var MELODY = [
 ];
 var BEAT_BASE = 0.46;
 var audioCtx = null, masterGain = null;
+var analyser = null, freqData = null;
 var playing = false;
 var musicT = 0, nextNoteIdx = 0, nextNoteT = 0;
 var beatUnit = BEAT_BASE * 0.5;
 var currentTrack = 'synth';
 var customBuffer = null, customSource = null, customName = '';
+var musicLevel = 0;
 function ensureAudio() {
   if (!audioCtx) {
     try {
@@ -1542,7 +1552,33 @@ function ensureAudio() {
       masterGain.connect(audioCtx.destination);
     } catch (e) { }
   }
+  if (audioCtx && !analyser) {
+    try {
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.72;
+      masterGain.connect(analyser);
+      freqData = new Uint8Array(analyser.frequencyBinCount);
+    } catch (e2) { analyser = null; }
+  }
   if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+}
+/* 音乐实时响度（0~1），驱动星星/礼盒/灯光的绽放 */
+function readMusicLevel() {
+  var raw = 0;
+  if (playing && analyser && freqData) {
+    try {
+      analyser.getByteFrequencyData(freqData);
+      var n = freqData.length >> 1, s = 0;
+      for (var fi = 2; fi < n; fi++) s += freqData[fi];
+      raw = s / Math.max(1, n - 2) / 200;
+      if (raw > 1) raw = 1;
+    } catch (e3) { }
+  } else if (playing) {
+    raw = beatK * 0.6;
+  }
+  musicLevel += (raw - musicLevel) * 0.14;
+  return musicLevel;
 }
 function musicBoxNote(freq, t0, vel) {
   if (!audioCtx) return;
@@ -2444,25 +2480,96 @@ function setModeUI(mode) {
     segBtns[i].classList.toggle('active', segBtns[i].getAttribute('data-mode') === mode);
   }
 }
+
+/* ---- 手势连续量（掌旋转 / 远近缩放 / 捏合摘照片） ---- */
+var palmX = 0.5, palmY = 0.5, handSpan = 0, handLive = false;
+var palmPrevX = null, zoomBaseSpan = null, zoomBaseDist = null;
+var pickedPhoto = null;
+var gesturePulse = 0;
+var _pickRay = new THREE.Raycaster();
+var _pickNdc = new THREE.Vector2();
+var _pickTmp = new THREE.Vector3();
+var _pickSub = new THREE.Vector3();
+var _pickCross = new THREE.Vector3();
+var _pickDir = new THREE.Vector3();
+function distToRaySq(origin, dir, p) {
+  _pickSub.subVectors(p, origin);
+  var t = _pickSub.dot(dir);
+  if (t < 0) return _pickSub.lengthSq();
+  _pickDir.copy(dir).multiplyScalar(t);
+  _pickCross.subVectors(_pickSub, _pickDir);
+  return _pickCross.lengthSq();
+}
+/* 掌心指向的照片：射线最近者（容差 0.55 世界单位，更易命中） */
+function palmToPhoto() {
+  _pickNdc.set(palmX * 2 - 1, -(palmY * 2 - 1));
+  _pickRay.setFromCamera(_pickNdc, camera);
+  var best = null, bestD = 0.55 * 0.55;
+  for (var i = 0; i < photos.length; i++) {
+    var p = photos[i];
+    if (!p.visible || p === pickedPhoto) continue;
+    p.getWorldPosition(_pickTmp);
+    var d = distToRaySq(_pickRay.ray.origin, _pickRay.ray.direction, _pickTmp);
+    if (d < bestD) { bestD = d; best = p; }
+  }
+  return best;
+}
+function releasePhoto() { pickedPhoto = null; }
+function updateGestureProbe(g, lm) {
+  var el = $('gestureProbe');
+  if (!el) return;
+  if (!lm) { el.textContent = '等待手势…'; return; }
+  var te = handSpan ? dist3(lm[4], lm[8]) / handSpan : 0;
+  el.textContent = '手势 ' + (g || '—') + ' · 捏合 ' + te.toFixed(2) + ' · 掌心X ' + palmX.toFixed(2) + ' · 镜头 ' + distance.toFixed(1);
+}
+document.addEventListener('keydown', function (e) {
+  if ((e.key || '').toLowerCase() === 'g') {
+    var el2 = $('gestureProbe');
+    if (el2) el2.classList.toggle('off');
+  }
+});
 function onHandResults(results) {
+  var lm = results.multiHandLandmarks && results.multiHandLandmarks.length ? results.multiHandLandmarks[0] : null;
   var g = null;
-  if (results.multiHandLandmarks && results.multiHandLandmarks.length) {
-    g = classifyGesture(results.multiHandLandmarks[0]);
+  if (lm && lm.length >= 21) {
+    g = classifyGesture(lm);
     setGestureStatus('手势识别中');
+    handSpan = dist3(lm[0], lm[9]) || 0.001;
+    palmX = 1 - lm[8].x;
+    palmY = lm[8].y;
+    handLive = true;
+    if (g === 'open') {
+      /* 掌左右平移 → 树旋转；手远近 → 缩放（首次掌宽为基准） */
+      if (palmPrevX === null) palmPrevX = palmX;
+      yaw += (palmX - palmPrevX) * 2.4;
+      palmPrevX = palmX;
+      if (zoomBaseSpan === null) { zoomBaseSpan = handSpan; zoomBaseDist = distance; }
+      var kk = clamp(Math.pow(handSpan / zoomBaseSpan, 1.25), 0.55, 1.8);
+      distance += (clamp(zoomBaseDist / kk, 5.5, 17) - distance) * 0.12;
+    } else {
+      palmPrevX = null; zoomBaseSpan = null;
+    }
+    updateGestureProbe(g, lm);
   } else {
+    handLive = false;
+    palmPrevX = null; zoomBaseSpan = null;
     setGestureStatus('请将手放入画面');
+    updateGestureProbe(null, null);
   }
   var cb = $('cameraBox');
   if (cb) cb.classList.toggle('live', !!g);
   if (g !== gestureNow) {
     gestureNow = g;
     setActiveGesture(g);
-    if (g === 'open') {
-      setModeUI('scatter');
-    } else if (g === 'pinch') {
-      openDrawer('albumDrawer');
+    if (g === 'pinch') {
+      /* 捏合：指向树上照片 → 摘下放大；否则打开暗房影集 */
+      var hit = palmToPhoto();
+      if (hit) pickedPhoto = hit;
+      else openDrawer('albumDrawer');
     } else if (g === 'fist') {
       setModeUI('tree');
+    } else {
+      releasePhoto();
     }
   }
 }
@@ -2536,6 +2643,7 @@ function animate() {
   } else {
     beatK = 0;
   }
+  var ml = readMusicLevel();
 
   /* 主题推进 */
   if (themeFlow) {
@@ -2576,18 +2684,20 @@ function animate() {
   var alpha = 1 - Math.exp(-dt * 4.2);
   for (var i = 0; i < treeSystems.length; i++) updateTreeSystem(treeSystems[i], t, dt, alpha);
 
-  /* 按住绽放 */
+  /* 按住绽放 + 手势脉冲（掌/捏合时星光涌起） */
   holdBloom += ((holdActive ? 1 : 0) - holdBloom) * Math.min(1, dt * 5);
-  bloomPass.strength = curTheme.bloom * tweak.bloom * (1 + holdBloom * 0.55);
+  gesturePulse += (((gestureNow === 'open' || gestureNow === 'pinch') ? 1 : 0) - gesturePulse) * Math.min(1, dt * 4);
+  bloomPass.strength = curTheme.bloom * tweak.bloom * (1 + holdBloom * 0.55 + gesturePulse * 0.3 + ml * 0.4);
 
-  /* 星核 */
+  /* 星核：随音乐绽放（旋转 + 膨胀 + 光芒增强） */
   var starRamp = ss(2.8, 4.3, introT);
-  starGroup.starMat.emissiveIntensity = (2.0 + 0.5 * Math.sin(t * 1.1) + 0.3 * beatK) * (0.25 + 0.75 * starRamp) * (1 + holdBloom * 0.6);
-  starGroup.starHalo.material.opacity = (0.26 + 0.08 * Math.sin(t * 1.1) + 0.1 * beatK) * starRamp;
-  starGroup.starMesh.scale.setScalar((1 + Math.sin(t * 3) * 0.05) * starRamp);
-  starGroup.starHalo.scale.setScalar(starRamp * 0.6);
-  starGroup.god.material.opacity = 0.55 * starRamp * (0.8 + 0.2 * beatK);
+  starGroup.starMat.emissiveIntensity = (2.0 + 0.5 * Math.sin(t * 1.1) + 0.3 * beatK + ml * 1.8) * (0.25 + 0.75 * starRamp) * (1 + holdBloom * 0.6 + gesturePulse * 0.3);
+  starGroup.starHalo.material.opacity = (0.26 + 0.08 * Math.sin(t * 1.1) + 0.1 * beatK + ml * 0.28) * starRamp;
+  starGroup.starMesh.scale.setScalar((1 + Math.sin(t * 3) * 0.05 + ml * 0.32) * starRamp);
+  starGroup.starHalo.scale.setScalar(starRamp * 0.6 * (1 + ml * 0.3));
+  starGroup.god.material.opacity = 0.55 * starRamp * (0.8 + 0.2 * beatK + ml * 0.35);
   starGroup.starMesh.lookAt(camera.position);
+  starGroup.starMesh.rotateY(dt * 0.8);
 
   /* 浑仪星环 */
   var ringRamp = ss(3.1, 4.2, introT);
@@ -2642,7 +2752,9 @@ function animate() {
   updateLanterns(dt);
   updateTitle(t, dt);
   updateGiftHover();
-  pointLight.intensity = 0.55 + Math.sin(t * 3.1) * 0.1 + beatK * 0.3;
+  pointLight.intensity = 0.55 + Math.sin(t * 3.1) * 0.1 + beatK * 0.3 + ml * 0.9 + gesturePulse * 0.25;
+  giftGroup.scale.setScalar(1 + ml * 0.18 + gesturePulse * 0.08);
+  ballGroup.scale.setScalar(1 + ml * 0.18 + gesturePulse * 0.08);
 
   if (autoRotate && !dragging && !holdActive) yaw += dt * 0.35;
   updateCamera();
@@ -2694,6 +2806,31 @@ window.__treeDbg = function () {
   repaintTree();
   out.instSample_after = Array.prototype.slice.call(sys0.mesh.instanceColor.array, 0, 12);
   return out;
+};
+window.__pickPhoto = function (i) { pickedPhoto = photos[parseInt(i, 10) || 0] || null; };
+window.__releasePhoto = function () { releasePhoto(); };
+window.__gestureSim = function (g) {
+  if (g === 'open') {
+    palmX = 0.5; palmY = 0.5; handSpan = 0.3; handLive = true;
+    if (gestureNow !== 'open') {
+      gestureNow = 'open';
+      setActiveGesture('open');
+      if (palmPrevX === null) palmPrevX = palmX;
+      if (zoomBaseSpan === null) { zoomBaseSpan = handSpan; zoomBaseDist = distance; }
+    }
+  } else if (g === 'pinch') {
+    var hit = palmToPhoto();
+    if (gestureNow !== 'pinch') {
+      gestureNow = 'pinch';
+      setActiveGesture('pinch');
+      if (hit) pickedPhoto = hit; else openDrawer('albumDrawer');
+    }
+  } else {
+    if (gestureNow === 'pinch') releasePhoto();
+    gestureNow = null;
+    palmPrevX = null; zoomBaseSpan = null;
+    setActiveGesture(null);
+  }
 };
 
 /* 加载画面淡出 */

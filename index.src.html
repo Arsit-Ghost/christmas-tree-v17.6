@@ -96,6 +96,14 @@
   .g-item.active{ background:rgba(232,226,216,.08); }
   .g-item.active .g-icon{ background:#e8e2d8; color:#14120f; border-color:#e8e2d8; }
   .g-status{ font-size:9px; letter-spacing:.14em; color:rgba(232,226,216,.42); margin-top:8px; padding-top:8px; border-top:1px solid rgba(232,226,216,.08); }
+  #gestureProbe{
+    position:fixed; left:16px; bottom:16px; z-index:62;
+    padding:6px 10px; border-radius:8px; background:rgba(10,12,26,.72);
+    border:1px solid rgba(255,217,138,.22); color:rgba(255,240,214,.82);
+    font-family:ui-monospace,Consolas,monospace; font-size:11px; line-height:1.4;
+    pointer-events:none; letter-spacing:.02em; max-width:70vw;
+  }
+  #gestureProbe.off{ display:none; }
   .topbar{
     position:fixed; top:16px; right:16px; z-index:14;
     display:flex; gap:2px; padding:6px;
@@ -361,10 +369,11 @@
 <aside class="gestures ui" id="gesturePanel">
   <div class="g-title">手势控制</div>
   <div class="g-item" data-g="fist"><span class="g-icon">拳</span><div><b>握拳</b><p>聚合圣诞树</p></div></div>
-  <div class="g-item" data-g="open"><span class="g-icon">掌</span><div><b>张开</b><p>散开悬浮</p></div></div>
-  <div class="g-item" data-g="pinch"><span class="g-icon">捏</span><div><b>捏合 OK</b><p>打开暗房影集</p></div></div>
+  <div class="g-item" data-g="open"><span class="g-icon">掌</span><div><b>张开</b><p>左右移转树 · 远近缩放</p></div></div>
+  <div class="g-item" data-g="pinch"><span class="g-icon">捏</span><div><b>捏合 OK</b><p>摘下照片放大</p></div></div>
   <div class="g-status" id="gestureStatus">等待摄像头…</div>
 </aside>
+<div id="gestureProbe">等待手势…</div>
 
 <div class="bottombar ui" id="bottombar">
   <span class="seg">
